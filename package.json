@@ -1,7 +1,7 @@
 {
   "name": "antigravity-lanxi-memory",
-  "version": "2.1.1",
-  "description": "Local-first cognitive graph memory plugin for Antigravity with Markdown vault, SQLite FTS5, tidal forgetting curves, optional AI enhancement, and Tidal Starfield UI.",
+  "version": "2.1.2",
+  "description": "Local-first cognitive graph memory plugin for Antigravity with 5-layer Markdown vault, CJK FTS5 + 4-way RRF, bitemporal conflict evolution, transactional rollback journal, and Starfield 2.0 visual governance workbench.",
   "type": "module",
   "license": "MIT",
   "author": "A16Nights",

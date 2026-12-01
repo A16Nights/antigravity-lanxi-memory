@@ -1,8 +1,8 @@
 export const LANXI_ONBOARDING_GUIDE = {
-  version: "1",
+  version: "2",
   icon: "🌌",
   title: "欢迎使用蓝汐——认知图谱长期记忆",
-  subtitle: "1 分钟了解潮汐星海、五层 Markdown 记忆流、锚点目标与潮汐维护（随时点顶栏「? 指南」重看）",
+  subtitle: "1 分钟了解潮汐星海、记忆流、锚点目标、潮汐维护与 2.0 治理工作台（随时点顶栏「? 指南」重看）",
   steps: [
     {
       icon: "✦",
@@ -100,6 +100,36 @@ export const LANXI_ONBOARDING_GUIDE = {
           icon: "📚",
           title: "兼容导入 Markdown Vault",
           text: "支持把现有 Markdown 文件夹快速导入认知图谱，所有数据 100% 留在本地。"
+        }
+      ],
+      tip: "长期维护建议定期查看待晋升候选，把高价值经验沉淀为 knowledge / structural。"
+    },
+    {
+      icon: "🛡️",
+      navTitle: "治理工作台 2.0",
+      title: "冲突裁决、事务时光机与 4 路 RRF 召回透视",
+      desc: "导航栏右侧新增三大治理入口：双向冲突裁决、可原子回滚的批次时光机，以及只读（touch: false）的 4 路 RRF 召回透视镜。",
+      spotlight: {
+        clickBefore: '.seg-btn[data-view="starfield"]',
+        selector: ".gov-nav-group",
+        buttonText: "定位治理工作台",
+        hint: "依次为「⚖ 冲突裁决」「🕒 事务时光机」「🔬 召回透视」，点击即在右侧滑出抽屉面板"
+      },
+      items: [
+        {
+          icon: "⚖",
+          title: "双向冲突裁决 + 9 秒快捷撤销",
+          text: "自动汇聚互相矛盾的记忆，双栏并排对比正文与时态区间，支持星海画布脉冲高亮与一键撤销。"
+        },
+        {
+          icon: "🕒",
+          title: "批次事务时光机",
+          text: "归档、合并、取代、删除操作均记录写前快照，支持展开预览与无弹窗二次确认一键原子回滚。"
+        },
+        {
+          icon: "🔬",
+          title: "4 路 RRF 透视 & asOf 时态切片",
+          text: "可视化拆解 BM25 / 图谱 / 潮汐 / 向量四路得分占比，支持回溯任意历史时间点与幽灵取代节点。"
         }
       ],
       tip: "随时可点顶栏「? 指南」重看本教程；支持键盘 ← / → 翻页与 Esc 关闭。"

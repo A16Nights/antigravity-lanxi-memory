@@ -112,7 +112,7 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 
 
 ### First-Run Interactive Onboarding (`? Guide`)
-- **4-Step Walkthrough & Live UI Spotlighting**: Opens automatically on first launch to walk through key features, with one-click spotlight buttons that pulse-highlight the real controls on screen plus a floating return bar.
+- **5-Step Walkthrough & Live UI Spotlighting**: Opens automatically on first launch to walk through the Starfield graph, Memory Stream, Anchors & Goals, Tidal Maintenance, and the **Starfield 2.0 Governance Workbench**, with one-click spotlight buttons that pulse-highlight real controls plus a floating return bar.
 - **Persisted Across Restarts**: Completion state is stored in `~/.gemini/azure-onboarding.json` (survives sidecar port changes), and can be reopened anytime from the topbar **`? Guide`** button.
 
 <h2 id="architecture">
