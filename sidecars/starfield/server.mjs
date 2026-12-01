@@ -19,6 +19,7 @@ import {
   markAuditCardAppliedInHistory,
   runOrganizeSession,
   runKnowledgeAuditSession,
+  getKnowledgeAuditPreview,
   applyKnowledgeAuditDecision,
 } from "../../lib/organizer.mjs";
 
@@ -607,6 +608,12 @@ const server = http.createServer(async (req, res) => {
           clearInterval(hb);
           organizeSseClients.delete(res);
         });
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/organize/audit-preview") {
+        const proj = url.searchParams.get("project") || "";
+        sendJson(res, 200, { ok: true, ...getKnowledgeAuditPreview(engine, { project: proj }) });
         return;
       }
 

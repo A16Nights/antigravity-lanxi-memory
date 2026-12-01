@@ -1299,10 +1299,11 @@
         <div id="org-opts-audit" class="row hidden" style="flex-wrap:wrap;gap:8px;">
           <label class="row" style="gap:4px;font-size:12px;">
             <span class="muted">限定项目</span>
-            <select id="org-audit-project" style="width:auto;max-width:190px;">
+            <select id="org-audit-project" style="width:auto;max-width:210px;" onchange="refreshAuditPreview()">
               <option value="">全部项目</option>
             </select>
           </label>
+          <span id="org-audit-preview-badge" class="badge b-self" title="当前筛选范围内可体检的活跃知识条数与离线预筛出的疑似重复组数">可体检统计加载中...</span>
           <label class="row" style="gap:4px;font-size:12px;">
             <span class="muted">体检相似组数</span>
             <select id="org-audit-clusters" style="width:auto;">
@@ -2807,28 +2808,67 @@
       }
     }
 
+    let _auditPreviewSeq = 0;
+
+    function updateAuditPreviewBadge(data) {
+      const badge = document.getElementById("org-audit-preview-badge");
+      if (!badge || !data) return;
+      const scanned = Number(data.totalScanned || 0);
+      const clusters = Number(data.totalSuspectClusters || 0);
+      const suspectNodes = Number(data.suspectNodeCount || 0);
+      if (clusters > 0) {
+        badge.textContent = `可体检 ${scanned} 条知识 · 发现 ${clusters} 组疑似重复（共 ${suspectNodes} 条）`;
+        badge.className = "badge b-goals";
+      } else {
+        badge.textContent = `可体检 ${scanned} 条知识 · 暂无疑似重复`;
+        badge.className = "badge b-structural";
+      }
+    }
+
+    async function refreshAuditPreview() {
+      const seq = ++_auditPreviewSeq;
+      const sel = document.getElementById("org-audit-project");
+      const badge = document.getElementById("org-audit-preview-badge");
+      const project = sel ? (sel.value || "") : "";
+      if (badge) badge.textContent = "正在计算可体检数量...";
+      try {
+        const qs = project ? `?project=${encodeURIComponent(project)}` : "";
+        const data = await api(`/api/organize/audit-preview${qs}`);
+        if (seq !== _auditPreviewSeq) return;
+        updateAuditPreviewBadge(data);
+      } catch {
+        if (seq !== _auditPreviewSeq) return;
+        if (badge) badge.textContent = "统计加载失败";
+      }
+    }
+
     async function loadAuditProjectOptions() {
       const sel = document.getElementById("org-audit-project");
       if (!sel) return;
       const prev = sel.value || "";
       try {
-        const data = await api("/api/briefing");
+        const qs = prev ? `?project=${encodeURIComponent(prev)}` : "";
+        const data = await api(`/api/organize/audit-preview${qs}`);
         const projects = Array.isArray(data?.projects) ? data.projects : [];
         sel.textContent = "";
         const allOpt = document.createElement("option");
         allOpt.value = "";
-        allOpt.textContent = "全部项目";
+        allOpt.textContent = `全部项目 · ${Number(data?.totalKnowledge || 0)} 条知识`;
         sel.appendChild(allOpt);
         for (const p of projects) {
           if (!p?.project) continue;
           const opt = document.createElement("option");
           opt.value = p.project;
-          opt.textContent = p.count ? `${p.project} (${p.count})` : p.project;
+          opt.textContent = `${p.project} · ${Number(p.knowledgeCount || 0)} 条知识`;
           sel.appendChild(opt);
         }
         if (prev && [...sel.options].some((o) => o.value === prev)) {
           sel.value = prev;
         }
+        if (typeof window.__azureSelectRefresh === "function") {
+          window.__azureSelectRefresh(sel);
+        }
+        updateAuditPreviewBadge(data);
       } catch {}
     }
 
