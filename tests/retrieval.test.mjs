@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULT_CONFIG } from "../lib/engine-utils.mjs";
+import http from "node:http";
+import { DEFAULT_CONFIG, float32ToBuffer } from "../lib/engine-utils.mjs";
 import { SqliteStore } from "../lib/store-sqlite.mjs";
 import { RetrievalEngine } from "../lib/retrieval.mjs";
 
@@ -101,6 +102,62 @@ test("retrieval: strictness tiers, bidirectional conflict/supersedes alerts, and
     // 2-char CJK short word recall (balanced mode)
     const shortHits = retrieval.recall({ query: "熔断", strictness: "balanced", touch: false });
     assert.ok(shortHits.some((h) => h.id === "r_nb"));
+
+    // LIKE fallback escapes '_' wildcard: 'config_store' must not match 'configXstore'
+    seedNode(store, { id: "r_under", title: "config_store", body: "下划线精确匹配。" });
+    seedNode(store, { id: "r_xchar", title: "configXstore", body: "非下划线不应误中。" });
+    store.db.exec("DELETE FROM nodes_fts WHERE id IN ('r_under', 'r_xchar')");
+    const likeHits = retrieval.recall({ query: "config_store", strictness: "loose", allowFallback: true, touch: false });
+    assert.ok(likeHits.some((h) => h.id === "r_under"));
+    assert.ok(!likeHits.some((h) => h.id === "r_xchar"), "LIKE fallback must escape '_' wildcard");
+
+    // Top-200 vector pool pushes down strictProject filter so 210 other-project nodes cannot crowd out target project
+    const mockEmbSrv = http.createServer((req, res) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ data: [{ index: 0, embedding: [1, 0, 0, 0] }] }));
+    });
+    await new Promise((r) => mockEmbSrv.listen(0, "127.0.0.1", r));
+    try {
+      const port = mockEmbSrv.address().port;
+      cfg.ai.embeddingEnabled = true;
+      cfg.ai.embeddingApiKey = "mock-key";
+      cfg.ai.embeddingBaseUrl = `http://127.0.0.1:${port}`;
+      cfg.ai.embeddingModel = "mock-emb";
+
+      const vecBuf = float32ToBuffer(new Float32Array([1, 0, 0, 0]));
+      store.runInImmediateTransaction(() => {
+        for (let i = 0; i < 210; i++) {
+          const nid = `other_proj_${i}`;
+          store.stmtUpsertNode.run(
+            nid, "knowledge", `他项节点${i}`, "摘要", "无关正文", '["项目:other-proj"]', "[]",
+            0.99, 1, 0.9, "active", "verified", 5, ts, ts, ts, null, null, null,
+            "assistant", "test", `/tmp/${nid}.md`, `h_${nid}`, JSON.stringify({ project: "other-proj" })
+          );
+          store.stmtUpsertEmbedding.run(nid, "mock-emb", 4, vecBuf, ts);
+        }
+        store.stmtUpsertNode.run(
+          "target_proj_hit", "knowledge", "目标项目语义节点", "语义摘要", "完全不同的措辞", '["项目:my-proj"]', "[]",
+          0.3, 0, 0.8, "active", "verified", 0, ts - 1000, ts - 1000, ts - 1000, null, null, null,
+          "assistant", "test", "/tmp/target_proj_hit.md", "h_tph", JSON.stringify({ project: "my-proj" })
+        );
+        store.stmtUpsertEmbedding.run("target_proj_hit", "mock-emb", 4, vecBuf, ts);
+      });
+
+      const vecRes = await retrieval.recallHybrid({
+        query: "完全无词法命中的语义提问",
+        project: "my-proj",
+        strictProject: true,
+        limit: 5,
+        touch: false,
+        detailLevel: "l1",
+        debug: true,
+      });
+      assert.equal(vecRes.length, 1);
+      assert.equal(vecRes[0].id, "target_proj_hit");
+      assert.equal(vecRes[0].debug.vectorUsed, true);
+    } finally {
+      await new Promise((r) => mockEmbSrv.close(r));
+    }
   } finally {
     try { store?.close(); } catch {}
     fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });

@@ -141,6 +141,7 @@ test("store-sqlite: PRAGMA user_version in-place migration from legacy v0 schema
     }
     assert.ok(warned.includes("99"));
     assert.equal(store.schemaVersionMismatch?.current, 99);
+    assert.throws(() => store.runInImmediateTransaction(() => {}), /newer than supported/);
   } finally {
     try { legacyDb?.close(); } catch {}
     try { store?.close(); } catch {}

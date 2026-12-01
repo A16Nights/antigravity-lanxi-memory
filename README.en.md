@@ -87,7 +87,8 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 ### 5. Optional AI Semantic Enhancement (Off by Default)
 - Runs 100% locally offline without any API key.
 - Prefer passing keys via environment variables `LANXI_LLM_API_KEY` (and optional `LANXI_EMBEDDING_API_KEY`) rather than storing plaintext keys on disk; local `config.json` is written with `0600` permissions on POSIX systems.
-- Optionally configure any OpenAI-compatible endpoint in Maintenance to unlock **Hybrid Vector Search (FTS5 + Cosine Similarity)** and **AI Distillation** (condensing scattered `episodic` notes into dense `knowledge` nodes).
+- **v1.6.0 Retrieval & Context Governance**: Zero-dependency CJK + code-identifier tokenizer (Node 22 built-in `Intl.Segmenter("zh")` + 2-gram fallback), **4-channel RRF fusion** (lexical + 1-hop graph expansion + recency/importance + Top-200 candidate-set vector reranking with `debug: true`), **L0/L1/L2 progressive disclosure** (`cg_recall` `detailLevel`, L0-first `PreInvocation` under `maxInjectChars` budget), and **KV-Safe deterministic injection** to preserve LLM Prompt Cache prefixes.
+- Optionally configure any OpenAI-compatible endpoint in Maintenance to unlock **Candidate-Set Vector Reranking** and **AI Distillation** (condensing scattered `episodic` notes into dense `knowledge` nodes).
 
 ### 6. External Knowledge Sync, Project Briefing, Provenance Rollback & Cross-Tool MCP Share
 - **📚 External Knowledge Directory Incremental Sync**: Bind local Markdown/text note directories read-only; incrementally chunks and indexes modified files into FTS5 by mtime & hash without touching source files, and surfaces matches automatically during recall.

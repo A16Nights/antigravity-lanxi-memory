@@ -91,7 +91,8 @@
 ### 5. 可选 AI 语义增强（默认关闭，100% 离线可用）
 - 不配置任何 API Key 即可 100% 本地离线完整运行；
 - 推荐优先通过环境变量 `LANXI_LLM_API_KEY`（以及可选 `LANXI_EMBEDDING_API_KEY`）注入密钥，避免明文落盘；若写入本地 `config.json`，在 POSIX 平台默认收紧为 `0600` 权限；
-- 在「潮汐维护 → 可选 AI 增强接口」中接入任意 OpenAI 兼容接口后，可额外解锁 **混合语义向量检索（FTS5 + Cosine Similarity）** 与 **AI 智能凝结（自动将多条零散 `episodic` 情景提炼合成为高密度 `knowledge` 节点）**。
+- **v1.6.0 检索与上下文治理跃迁**：内置零依赖 CJK + 代码标识符分词器（Node 22 原生 `Intl.Segmenter("zh")` + 2-gram 兜底）、**四路 RRF 混合检索**（词法 + 1-hop 图谱邻域扩散 + 时效/重要度 + Top-200 候选池向量重排，支持 `debug: true` 诊断）、**L0/L1/L2 渐进加载**（`cg_recall` 支持 `detailLevel`、`PreInvocation` 默认 L0 + `maxInjectChars` 硬预算）与 **KV-Safe 确定性注入**（稳定前缀与规范排序，保护大模型 Prompt Cache）；
+- 在「潮汐维护 → 可选 AI 增强接口」中接入任意 OpenAI 兼容接口后，可额外解锁 **候选集向量语义重排** 与 **AI 智能凝结（自动将多条零散 `episodic` 情景提炼合成为高密度 `knowledge` 节点）**。
 
 ### 6. 外部知识目录增量同步、项目活地图、溯源回滚、断点防重与跨工具 MCP 共享
 - **📚 外部知识目录增量同步 FTS5**：支持在维护台绑定本地经验文档或笔记目录（只读），按文件修改时间与哈希自动增量切块同步进 FTS5 索引，绝不修改原文件；对话召回时自动匹配外部知识切片。

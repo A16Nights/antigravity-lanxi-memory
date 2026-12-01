@@ -51,6 +51,11 @@ test("engine-utils: extractAbstract preserves snake_case identifiers while strip
   assert.ok(!abs.includes("**"));
   assert.ok(!abs.includes("https://example.com"));
   assert.ok(!abs.includes("const hidden"));
+
+  // Math multiplication and mismatched *..._ must NOT be stripped
+  const mathAbs = extractAbstract({ title: "公式", body: "计算公式 x * y + z * w 与 *foo_bar 保持原样。" });
+  assert.ok(mathAbs.includes("x * y + z * w"));
+  assert.ok(mathAbs.includes("*foo_bar"));
 });
 
 test("engine-utils: isNodeProtected respects unconfirmed hint vs confirmed importance", () => {

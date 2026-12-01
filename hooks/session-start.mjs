@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { LanxiEngine } from "../lib/engine.mjs";
+import { formatStableSessionBlock } from "../lib/kv-inject.mjs";
 
 const DATA_DIR = process.env.LANXI_DATA_DIR || path.join(os.homedir(), ".gemini", "lanxi-memory");
 const SEEN_FILE = path.join(DATA_DIR, "session-start-seen.json");
@@ -78,43 +79,36 @@ function main(input = {}) {
       layers: ["anchor", "self"],
       limit: 3,
       touch: false,
+      detailLevel: "l0",
     });
     const goals = engine.listGoals().filter((g) => (g.extra?.status || "active") === "active").slice(0, 3);
+    const briefing =
+      cfg.projectBriefing !== false && project
+        ? engine.buildProjectBriefing(project, { maxChars: 850 })
+        : null;
 
-    const lines = [];
-    lines.push(`[蓝汐 · 认知图谱已就绪] 活跃节点 ${overview.totalNodes} 个（硬保护 ${overview.protectedCount}，图谱边 ${overview.edgesCount}）。`);
-
-    if (cfg.projectBriefing !== false && project) {
-      const briefing = engine.buildProjectBriefing(project, { maxChars: 850 });
-      if (briefing.nodeCount > 0 && briefing.text) {
-        lines.push(briefing.text);
-      }
+    if (
+      overview.totalNodes === 0 &&
+      identityRows.length === 0 &&
+      goals.length === 0 &&
+      (!briefing || briefing.nodeCount === 0)
+    ) {
+      return {};
     }
 
-    if (identityRows.length > 0) {
-      lines.push("【身份与自我锚点】");
-      for (const n of identityRows) {
-        const snippet = String(n.body || n.preview || "").replace(/\s+/g, " ").trim().slice(0, 160);
-        lines.push(`- [${n.layer}] ${n.title}: ${snippet}`);
-      }
-    }
-
-    if (goals.length > 0) {
-      lines.push("【当前活跃目标】");
-      for (const g of goals) {
-        const prog = g.extra?.progress ?? 0;
-        lines.push(`- ${g.title}（进度 ${prog}%）`);
-      }
-    }
-
-    if (lines.length <= 1 && overview.totalNodes === 0) return {};
+    const message = formatStableSessionBlock({
+      overview,
+      briefing,
+      identityRows,
+      goals,
+    });
 
     markSessionStarted(convId);
     return {
       injectSteps: [
         {
           systemMessage: {
-            systemMessage: lines.join("\n"),
+            systemMessage: message,
           },
         },
       ],
