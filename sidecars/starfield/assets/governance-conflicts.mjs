@@ -28,7 +28,8 @@ function buildSidePanel(sideLabel, node, fmtTime) {
   titleWrap.appendChild(el("div", "gov-side-id", node.id));
   head.appendChild(titleWrap);
 
-  const layerBadge = el("span", `badge b-${node.layer || "knowledge"}`, node.layer || "knowledge");
+  const safeLayer = String(node.layer ?? "knowledge").replace(/[^a-z0-9_-]/gi, "") || "knowledge";
+  const layerBadge = el("span", `badge b-${safeLayer}`, node.layer || "knowledge");
   head.appendChild(layerBadge);
   panel.appendChild(head);
 
@@ -309,26 +310,35 @@ export function initGovernanceConflicts(bridge) {
     }
   }
 
+  let loadSeq = 0;
+
   async function loadConflicts() {
+    const seq = ++loadSeq;
     state.loading = true;
     state.loadError = null;
     if (state.open) renderList();
     try {
       const data = await api(`/api/governance/conflicts?limit=${state.limit}&offset=${state.offset}`);
-      state.total = Number(data.total || 0);
-      state.items = Array.isArray(data.items) ? data.items : [];
-      if (state.offset > 0 && state.items.length === 0 && state.total > 0) {
-        state.offset = Math.max(0, Math.floor((state.total - 1) / state.limit) * state.limit);
+      if (seq !== loadSeq) return;
+      let total = Number(data.total || 0);
+      let items = Array.isArray(data.items) ? data.items : [];
+      if (state.offset > 0 && items.length === 0 && total > 0) {
+        state.offset = Math.max(0, Math.floor((total - 1) / state.limit) * state.limit);
         const retry = await api(`/api/governance/conflicts?limit=${state.limit}&offset=${state.offset}`);
-        state.total = Number(retry.total || 0);
-        state.items = Array.isArray(retry.items) ? retry.items : [];
+        if (seq !== loadSeq) return;
+        total = Number(retry.total || 0);
+        items = Array.isArray(retry.items) ? retry.items : [];
       }
+      state.total = total;
+      state.items = items;
       updateBadges(state.total);
     } catch (err) {
+      if (seq !== loadSeq) return;
       state.loadError = err?.message || String(err);
       state.items = [];
       if (state.open) toast(`加载冲突列表失败：${state.loadError}`);
     } finally {
+      if (seq !== loadSeq) return;
       state.loading = false;
       if (state.open) renderList();
     }

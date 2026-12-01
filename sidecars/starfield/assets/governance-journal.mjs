@@ -20,8 +20,14 @@ function el(tag, className, text) {
   return node;
 }
 
+function safeLayerClass(layer) {
+  return String(layer ?? "").replace(/[^a-z0-9_-]/gi, "") || "knowledge";
+}
+
 export function initGovernanceJournal(bridge) {
   const { api, toast, fmtTime, refreshStarfield } = bridge;
+
+  let loadSeq = 0;
 
   const state = {
     open: false,
@@ -30,6 +36,7 @@ export function initGovernanceJournal(bridge) {
     limit: 15,
     offset: 0,
     total: 0,
+    unrolledTotal: 0,
     action: "",
     onlyUnrolled: false,
     items: [],
@@ -74,6 +81,7 @@ export function initGovernanceJournal(bridge) {
   for (const key of ["all", "archive", "supersede", "merge", "delete"]) {
     const btn = el("button", "gov-filter-pill" + (key === "all" ? " active" : ""), ACTION_META[key].label);
     btn.addEventListener("click", () => {
+      clearConfirmState();
       state.action = key === "all" ? "" : key;
       state.offset = 0;
       for (const [k, b] of filterButtons.entries()) {
@@ -90,6 +98,7 @@ export function initGovernanceJournal(bridge) {
   const unrolledCheck = document.createElement("input");
   unrolledCheck.type = "checkbox";
   unrolledCheck.addEventListener("change", () => {
+    clearConfirmState();
     state.onlyUnrolled = unrolledCheck.checked;
     state.offset = 0;
     loadJournal();
@@ -110,13 +119,13 @@ export function initGovernanceJournal(bridge) {
     state.confirmingBatchId = null;
   }
 
-  function updateBadges(unrolledOrTotal) {
-    const count = Math.max(0, Number(unrolledOrTotal) || 0);
+  function updateBadges(globalUnrolled) {
+    const unrolled = Math.max(0, Number(globalUnrolled) || 0);
     headerBadge.textContent = String(state.total);
     const topCount = document.getElementById("gov-journal-count");
     if (topCount) {
-      topCount.textContent = String(count);
-      topCount.classList.toggle("hidden", count === 0);
+      topCount.textContent = String(unrolled);
+      topCount.classList.toggle("hidden", unrolled === 0);
     }
   }
 
@@ -130,6 +139,7 @@ export function initGovernanceJournal(bridge) {
         method: "POST",
         body: JSON.stringify({ batchId }),
       });
+      state.expandedBatches.delete(batchId);
       const restoredCount = Array.isArray(res.restoredIds) ? res.restoredIds.length : 0;
       toast(`回滚成功：已恢复 ${restoredCount} 个记忆节点（批次 ${batchId}）`);
       await loadJournal();
@@ -254,7 +264,7 @@ export function initGovernanceJournal(bridge) {
           const item = el("div", "gov-snap-item");
           const itemHead = el("div", "gov-side-meta");
           itemHead.appendChild(el("strong", "", s.title || s.nodeId));
-          if (s.layer) itemHead.appendChild(el("span", `badge b-${s.layer}`, s.layer));
+          if (s.layer) itemHead.appendChild(el("span", `badge b-${safeLayerClass(s.layer)}`, s.layer));
           itemHead.appendChild(el("span", "", `状态: ${s.lifecycle_state || "active"}`));
           itemHead.appendChild(el("span", "", `出边: ${Number(s.edgeCount || 0)}`));
           item.appendChild(itemHead);
@@ -279,6 +289,7 @@ export function initGovernanceJournal(bridge) {
       const prevBtn = el("button", "sm", "← 上一页");
       prevBtn.disabled = state.offset <= 0;
       prevBtn.addEventListener("click", () => {
+        clearConfirmState();
         state.offset = Math.max(0, state.offset - state.limit);
         loadJournal();
       });
@@ -286,6 +297,7 @@ export function initGovernanceJournal(bridge) {
       const nextBtn = el("button", "sm", "下一页 →");
       nextBtn.disabled = state.offset + state.limit >= state.total;
       nextBtn.addEventListener("click", () => {
+        clearConfirmState();
         state.offset += state.limit;
         loadJournal();
       });
@@ -298,6 +310,7 @@ export function initGovernanceJournal(bridge) {
   }
 
   async function loadJournal() {
+    const seq = ++loadSeq;
     state.loading = true;
     state.loadError = null;
     if (state.open) renderList();
@@ -309,26 +322,32 @@ export function initGovernanceJournal(bridge) {
       if (state.action) qs.set("action", state.action);
       if (state.onlyUnrolled) qs.set("onlyUnrolled", "1");
 
-      const data = await api(`/api/governance/journal?${qs.toString()}`);
-      state.total = Number(data.total || 0);
-      state.items = Array.isArray(data.items) ? data.items : [];
-      if (state.offset > 0 && state.items.length === 0 && state.total > 0) {
-        state.offset = Math.max(0, Math.floor((state.total - 1) / state.limit) * state.limit);
+      let data = await api(`/api/governance/journal?${qs.toString()}`);
+      if (seq !== loadSeq) return;
+
+      let total = Number(data.total || 0);
+      let items = Array.isArray(data.items) ? data.items : [];
+      if (state.offset > 0 && items.length === 0 && total > 0) {
+        state.offset = Math.max(0, Math.floor((total - 1) / state.limit) * state.limit);
         qs.set("offset", String(state.offset));
         const retry = await api(`/api/governance/journal?${qs.toString()}`);
-        state.total = Number(retry.total || 0);
-        state.items = Array.isArray(retry.items) ? retry.items : [];
+        if (seq !== loadSeq) return;
+        data = retry;
+        total = Number(retry.total || 0);
+        items = Array.isArray(retry.items) ? retry.items : [];
       }
 
-      const activeBadgeCount = state.onlyUnrolled
-        ? state.total
-        : state.items.filter((b) => !b.rolledBack).length;
-      updateBadges(state.action ? state.total : activeBadgeCount);
+      state.total = total;
+      state.unrolledTotal = Number(data.unrolledTotal ?? (state.onlyUnrolled ? total : 0));
+      state.items = items;
+      updateBadges(state.unrolledTotal);
     } catch (err) {
+      if (seq !== loadSeq) return;
       state.loadError = err?.message || String(err);
       state.items = [];
       if (state.open) toast(`加载事务日志失败：${state.loadError}`);
     } finally {
+      if (seq !== loadSeq) return;
       state.loading = false;
       if (state.open) renderList();
     }

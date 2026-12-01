@@ -704,6 +704,7 @@
       <div class="row">
         <button id="gov-conflict-btn" class="sm gov-conflict-pill" title="打开双向冲突裁决工作台">⚖ 冲突 <span id="gov-conflict-count" class="badge hidden">0</span></button>
         <button id="gov-journal-btn" class="sm" title="打开批次事务时光机">🕒 时光机 <span id="gov-journal-count" class="badge hidden">0</span></button>
+        <button id="gov-inspector-btn" class="sm" title="打开 4 路 RRF 召回透视镜与 asOf 双时态切片">🔬 召回透视</button>
         <button id="theme-btn" class="sm" onclick="toggleTheme()">🌙 深海</button>
         <button class="sm" onclick="copyWebUrl()" title="复制浏览器全屏访问地址">全屏地址</button>
         <button class="primary sm" onclick="openWriteModal()">+ 刻录</button>
@@ -3764,6 +3765,7 @@
 <script type="module">
   import { initGovernanceConflicts } from "/assets/governance-conflicts.mjs";
   import { initGovernanceJournal } from "/assets/governance-journal.mjs";
+  import { initGovernanceInspector } from "/assets/governance-inspector.mjs";
 
   const bridge = {
     api: (url, opts) => api(url, opts),
@@ -3781,6 +3783,18 @@
       highlightedConflictPair = null;
       if (currentView === "starfield") drawStarfield();
     },
+    focusStarNode(nodeId) {
+      hoveredStarId = nodeId;
+      if (currentView !== "starfield") {
+        switchView("starfield");
+      }
+      const pt = starPoints.find((p) => p.id === nodeId);
+      if (pt) {
+        cam.x = -pt.wx * cam.zoom;
+        cam.y = -pt.wy * cam.zoom;
+      }
+      drawStarfield();
+    },
     async refreshStarfield() {
       try {
         await refreshAll();
@@ -3791,6 +3805,7 @@
   window.__lanxiStarfieldBridge = bridge;
   window.__lanxiGovernanceConflicts = initGovernanceConflicts(bridge);
   window.__lanxiGovernanceJournal = initGovernanceJournal(bridge);
+  window.__lanxiGovernanceInspector = initGovernanceInspector(bridge);
 </script>
 
 </body>

@@ -360,7 +360,8 @@ test("v2.1.0 fix(governance): journal pagination exceeds 100 batches without tru
     const row = engine.sqliteStore.getNodeById("pg_node");
     const baseTs = 1700600000;
     for (let i = 0; i < 105; i++) {
-      engine.journal.recordSnapshot(`batch_bulk_${String(i).padStart(3, "0")}`, "archive", row, null, baseTs + i);
+      const act = i % 3 === 0 ? "merge" : (i % 3 === 1 ? "supersede" : "archive");
+      engine.journal.recordSnapshot(`batch_bulk_${String(i).padStart(3, "0")}`, act, row, null, baseTs + i);
     }
     assert.equal(engine.countJournalBatches(), 105);
     engine.close();
@@ -373,31 +374,44 @@ test("v2.1.0 fix(governance): journal pagination exceeds 100 batches without tru
     assert.equal(rPage.status, 200);
     const page = await rPage.json();
     assert.equal(page.total, 105);
+    assert.equal(page.unrolledTotal, 105);
     assert.equal(page.limit, 20);
     assert.equal(page.offset, 100);
     assert.equal(page.items.length, 5);
 
-    // Commit 2 & 3: /assets/* static asset serving, traversal guard, and zero-innerHTML XSS hygiene
+    // unrolledTotal must stay global (105) even when filtered by action=merge & paginated limit=15
+    const rFiltered = await fetch(`${srv.baseUrl}/api/governance/journal?limit=15&offset=0&action=merge`, {
+      headers: { "x-sidecar-token": srv.token },
+    });
+    assert.equal(rFiltered.status, 200);
+    const filteredPage = await rFiltered.json();
+    assert.equal(filteredPage.total, 35);
+    assert.equal(filteredPage.unrolledTotal, 105, "unrolledTotal must reflect global unrolled count regardless of action filter/pagination");
+
+    // Commit 2, 3 & 4: /assets/* static asset serving, traversal guard, loadSeq race guard, and zero-innerHTML XSS hygiene
     const rHtml = await fetch(`${srv.baseUrl}/`);
     assert.equal(rHtml.status, 200);
     const html = await rHtml.text();
     assert.ok(html.includes('/assets/governance.css'), "index.html must load governance.css");
     assert.ok(html.includes('id="gov-conflict-btn"'), "index.html must mount topbar conflict button");
     assert.ok(html.includes('id="gov-journal-btn"'), "index.html must mount topbar journal button");
+    assert.ok(html.includes('id="gov-inspector-btn"'), "index.html must mount topbar inspector button");
     assert.ok(html.includes('/assets/governance-conflicts.mjs'), "index.html must load governance-conflicts.mjs");
     assert.ok(html.includes('/assets/governance-journal.mjs'), "index.html must load governance-journal.mjs");
+    assert.ok(html.includes('/assets/governance-inspector.mjs'), "index.html must load governance-inspector.mjs");
 
     const rCss = await fetch(`${srv.baseUrl}/assets/governance.css`);
     assert.equal(rCss.status, 200);
     assert.match(rCss.headers.get("content-type") || "", /text\/css/i);
     assert.equal(rCss.headers.get("x-content-type-options"), "nosniff");
 
-    for (const modFile of ["governance-conflicts.mjs", "governance-journal.mjs"]) {
+    for (const modFile of ["governance-conflicts.mjs", "governance-journal.mjs", "governance-inspector.mjs"]) {
       const rJs = await fetch(`${srv.baseUrl}/assets/${modFile}`);
       assert.equal(rJs.status, 200);
       assert.match(rJs.headers.get("content-type") || "", /javascript/i);
       const jsSource = await rJs.text();
       assert.equal(/\b(innerHTML|outerHTML|insertAdjacentHTML)\b/.test(jsSource), false, `${modFile} must never use unsafe HTML sinks`);
+      assert.ok(/\b(loadSeq|searchSeq)\b/.test(jsSource), `${modFile} must include monotonic async race guard`);
     }
 
     const rTrav1 = await fetch(`${srv.baseUrl}/assets/..%2Fserver.mjs`);
