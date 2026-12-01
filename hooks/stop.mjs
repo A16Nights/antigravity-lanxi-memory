@@ -14,30 +14,37 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+function isOrganizeLockActive(dataDir) {
+  const lockPath = path.join(dataDir, ".auto-organize.lock");
+  if (!fs.existsSync(lockPath)) return false;
+  try {
+    const meta = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+    const age = Date.now() - Number(meta.ts || 0);
+    return isPidAlive(meta.pid) && age < STALE_LOCK_MS;
+  } catch {
+    return false;
+  }
+}
+
 function maybeSpawnAutoOrganize(engine, cfg) {
   try {
-    if (!cfg.autoOrganize || !cfg.ai?.llmEnabled) return;
+    if (!cfg.autoOrganize || !cfg.ai?.llmEnabled) return false;
     const hasKey = Boolean(resolveAiCredentials(cfg.ai).llmApiKey);
-    if (!hasKey) return;
+    if (!hasKey) return false;
 
     const statePath = path.join(engine.dataDir, "organize-state.json");
-    if (isInOrganizeCooldown(statePath, { cooldownMs: COOLDOWN_MS })) return;
+    if (isInOrganizeCooldown(statePath, { cooldownMs: COOLDOWN_MS })) return false;
+    if (isOrganizeLockActive(engine.dataDir)) return false;
 
-    const lockPath = path.join(engine.dataDir, ".auto-organize.lock");
-    if (fs.existsSync(lockPath)) {
-      try {
-        const meta = JSON.parse(fs.readFileSync(lockPath, "utf8"));
-        const age = Date.now() - Number(meta.ts || 0);
-        if (isPidAlive(meta.pid) && age < STALE_LOCK_MS) return;
-      } catch {}
-    }
-
+    const projects = Array.isArray(cfg.autoOrganizeProjects) && cfg.autoOrganizeProjects.length > 0
+      ? cfg.autoOrganizeProjects
+      : null;
     const threshold = Math.max(4, Number(cfg.autoOrganizeThreshold || 15));
-    const pending = countPendingEpisodic(engine);
-    if (pending < threshold) return;
+    const pending = countPendingEpisodic(engine, { projects });
+    if (pending < threshold) return false;
 
     const workerPath = path.join(__dirname, "auto-organize-worker.mjs");
-    if (!fs.existsSync(workerPath)) return;
+    if (!fs.existsSync(workerPath)) return false;
 
     const child = spawn(process.execPath, [workerPath], {
       detached: true,
@@ -46,8 +53,37 @@ function maybeSpawnAutoOrganize(engine, cfg) {
       env: process.env,
     });
     child.unref();
+    return true;
   } catch {
     // fail-open: never block Stop hook
+    return false;
+  }
+}
+
+function maybeSpawnAutoKnowledgeAudit(engine, cfg) {
+  try {
+    if (!cfg.autoKnowledgeAudit || !cfg.ai?.llmEnabled) return false;
+    const hasKey = Boolean(resolveAiCredentials(cfg.ai).llmApiKey);
+    if (!hasKey) return false;
+
+    const statePath = path.join(engine.dataDir, "audit-state.json");
+    const intervalMs = Math.max(1, Number(cfg.autoKnowledgeAuditIntervalHours || 24)) * 3600 * 1000;
+    if (isInOrganizeCooldown(statePath, { cooldownMs: intervalMs })) return false;
+    if (isOrganizeLockActive(engine.dataDir)) return false;
+
+    const workerPath = path.join(__dirname, "auto-organize-worker.mjs");
+    if (!fs.existsSync(workerPath)) return false;
+
+    const child = spawn(process.execPath, [workerPath, "--task=audit"], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+      env: process.env,
+    });
+    child.unref();
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -146,7 +182,10 @@ function main(input) {
       tags: ["auto-ingest", "antigravity"],
     });
 
-    maybeSpawnAutoOrganize(engine, cfg);
+    const spawnedOrg = maybeSpawnAutoOrganize(engine, cfg);
+    if (!spawnedOrg) {
+      maybeSpawnAutoKnowledgeAudit(engine, cfg);
+    }
   } finally {
     engine.close();
   }

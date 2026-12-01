@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { LanxiEngine } from "../lib/engine.mjs";
-import { countPendingEpisodic, runOrganizeSession } from "../lib/organizer.mjs";
+import { countPendingEpisodic, runOrganizeSession, runKnowledgeAuditSession } from "../lib/organizer.mjs";
 
 export const COOLDOWN_MS = 30 * 60 * 1000;
 export const STALE_LOCK_MS = 15 * 60 * 1000;
@@ -126,18 +126,49 @@ export function recordOrganizeFinished(statePath, { error = false, now = Date.no
 }
 
 async function main() {
+  const taskArg = process.argv.find((a) => a.startsWith("--task="));
+  const taskType = taskArg === "--task=audit" ? "audit" : "episodic";
+
   const engine = new LanxiEngine();
   const lockPath = path.join(engine.dataDir, ".auto-organize.lock");
-  const statePath = path.join(engine.dataDir, "organize-state.json");
+  const statePath = path.join(engine.dataDir, taskType === "audit" ? "audit-state.json" : "organize-state.json");
   let lockHeld = false;
-  let didRunOrganize = false;
+  let didRunTask = false;
   let hadError = false;
   try {
     const cfg = engine.loadConfig();
-    if (!cfg.autoOrganize || !cfg.ai?.llmEnabled) return;
+    if (!cfg.ai?.llmEnabled) return;
 
+    if (taskType === "audit") {
+      if (!cfg.autoKnowledgeAudit) return;
+      const intervalMs = Math.max(1, Number(cfg.autoKnowledgeAuditIntervalHours || 24)) * 3600 * 1000;
+      if (isInOrganizeCooldown(statePath, { cooldownMs: intervalMs })) return;
+
+      const lockRes = acquireOrganizeLock(lockPath);
+      if (!lockRes.acquired) return;
+      lockHeld = true;
+
+      if (isInOrganizeCooldown(statePath, { cooldownMs: intervalMs })) return;
+
+      didRunTask = true;
+      const projects = Array.isArray(cfg.autoKnowledgeAuditProjects) && cfg.autoKnowledgeAuditProjects.length > 0
+        ? cfg.autoKnowledgeAuditProjects
+        : null;
+      await runKnowledgeAuditSession(engine, {
+        mode: "auto",
+        maxClusters: Math.max(1, Math.min(24, Number(cfg.autoKnowledgeAuditMaxClusters || 6))),
+        projects,
+        dryRun: cfg.autoKnowledgeAuditDryRun !== false,
+      });
+      return;
+    }
+
+    if (!cfg.autoOrganize) return;
+    const projects = Array.isArray(cfg.autoOrganizeProjects) && cfg.autoOrganizeProjects.length > 0
+      ? cfg.autoOrganizeProjects
+      : null;
     const threshold = Math.max(4, Number(cfg.autoOrganizeThreshold || 15));
-    const pending = countPendingEpisodic(engine);
+    const pending = countPendingEpisodic(engine, { projects });
     if (pending < threshold) return;
 
     if (isInOrganizeCooldown(statePath)) return;
@@ -149,11 +180,12 @@ async function main() {
     // Re-check cooldown after acquiring lock to avoid race at boundary
     if (isInOrganizeCooldown(statePath)) return;
 
-    didRunOrganize = true;
+    didRunTask = true;
     await runOrganizeSession(engine, {
       mode: "auto",
       maxNodes: Math.min(12, threshold),
       clusterSize: 6,
+      projects,
       order: "oldest",
       archiveSources: cfg.autoOrganizeArchiveSources !== false,
       dryRun: false,
@@ -162,7 +194,7 @@ async function main() {
     hadError = true;
   } finally {
     if (lockHeld) {
-      if (didRunOrganize) {
+      if (didRunTask) {
         recordOrganizeFinished(statePath, { error: hadError });
       }
       releaseOrganizeLock(lockPath);

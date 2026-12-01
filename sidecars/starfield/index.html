@@ -963,6 +963,34 @@
               <option value="40">每累计满 40 条未整理情景</option>
             </select>
           </div>
+          <div class="kv-row" style="flex-direction:column;align-items:flex-start;gap:6px;">
+            <span class="muted">自动整理项目范围（可多选独立项目，或一键全选全部项目）</span>
+            <div id="auto-org-proj-pills" class="gov-filter-pills"></div>
+          </div>
+          <div class="kv-row">
+            <span>后台自动知识体检（需开启聊天模型）</span>
+            <span id="tog-auto-audit" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" onclick="toggleFlag('autoKnowledgeAudit')"></span>
+          </div>
+          <div class="kv-row">
+            <span>后台自动体检周期</span>
+            <select id="sel-auto-audit-int" style="width:auto;" onchange="changeAutoAuditInterval(this.value)">
+              <option value="12">每 12 小时最多 1 次</option>
+              <option value="24">每 24 小时最多 1 次（推荐）</option>
+              <option value="72">每 3 天最多 1 次</option>
+              <option value="168">每 7 天最多 1 次</option>
+            </select>
+          </div>
+          <div class="kv-row">
+            <span>后台自动体检模式</span>
+            <select id="sel-auto-audit-mode" style="width:auto;" onchange="changeAutoAuditMode(this.value)">
+              <option value="dry">仅生成体检建议（更安全 · 推荐）</option>
+              <option value="apply">自动采纳合并与软归档</option>
+            </select>
+          </div>
+          <div class="kv-row" style="flex-direction:column;align-items:flex-start;gap:6px;">
+            <span class="muted">自动体检项目范围（可多选独立项目，或一键全选全部项目）</span>
+            <div id="auto-audit-proj-pills" class="gov-filter-pills"></div>
+          </div>
           <div class="kv-row">
             <span>每 10 轮长会话归档提醒</span>
             <span id="tog-rem" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" onclick="toggleReminder()"></span>
@@ -1512,6 +1540,12 @@
       setToggle("tog-auto-org", !!cfg.autoOrganize);
       const selTh = document.getElementById("sel-auto-org-th");
       if (selTh) selTh.value = String(cfg.autoOrganizeThreshold || 15);
+      setToggle("tog-auto-audit", !!cfg.autoKnowledgeAudit);
+      const selAuditInt = document.getElementById("sel-auto-audit-int");
+      if (selAuditInt) selAuditInt.value = String(cfg.autoKnowledgeAuditIntervalHours || 24);
+      const selAuditMode = document.getElementById("sel-auto-audit-mode");
+      if (selAuditMode) selAuditMode.value = cfg.autoKnowledgeAuditDryRun === false ? "apply" : "dry";
+      renderAutoProjectPills(cfg);
       setToggle("tog-rem", (cfg.turnReminderInterval ?? 10) > 0, (cfg.turnReminderInterval ?? 10) > 0 ? `每 ${cfg.turnReminderInterval} 轮` : "关闭");
       document.getElementById("sel-decay").value = cfg.decayModel || "power_law";
       document.getElementById("sel-write-gate").value = cfg.writeGate || "off";
@@ -2371,6 +2405,80 @@
     async function changeAutoOrgThreshold(val) {
       await api("/api/settings", { method: "POST", body: JSON.stringify({ autoOrganizeThreshold: parseInt(val, 10) || 15 }) });
       toast(`已设为累计满 ${val} 条情景时触发后台自动整理`);
+    }
+
+    async function changeAutoAuditInterval(val) {
+      const hours = parseInt(val, 10) || 24;
+      await api("/api/settings", { method: "POST", body: JSON.stringify({ autoKnowledgeAuditIntervalHours: hours }) });
+      toast(`已设后台自动知识体检周期为每 ${hours} 小时`);
+    }
+
+    async function changeAutoAuditMode(val) {
+      const dryRun = val !== "apply";
+      await api("/api/settings", { method: "POST", body: JSON.stringify({ autoKnowledgeAuditDryRun: dryRun }) });
+      toast(dryRun ? "后台自动体检已设为「仅生成建议」" : "后台自动体检已设为「自动采纳合并与软归档」");
+    }
+
+    let _cachedAutoProjects = [];
+
+    function renderProjectPillGroup(containerId, configKey, selectedList, allProjects) {
+      const box = document.getElementById(containerId);
+      if (!box) return;
+      const selected = Array.isArray(selectedList) ? selectedList.filter(Boolean) : [];
+      const selectedLower = new Set(selected.map((s) => s.toLowerCase()));
+      const isAll = selected.length === 0;
+      box.textContent = "";
+
+      const allBtn = document.createElement("button");
+      allBtn.type = "button";
+      allBtn.className = "gov-filter-pill" + (isAll ? " active" : "");
+      allBtn.textContent = "✦ 全部项目（一键全选）";
+      allBtn.addEventListener("click", async () => {
+        await api("/api/settings", { method: "POST", body: JSON.stringify({ [configKey]: [] }) });
+        if (overview?.config) overview.config[configKey] = [];
+        renderProjectPillGroup(containerId, configKey, [], allProjects);
+        toast(configKey === "autoOrganizeProjects" ? "后台自动整理范围：全部项目" : "后台自动体检范围：全部项目");
+      });
+      box.appendChild(allBtn);
+
+      const mergedNames = [...allProjects];
+      for (const s of selected) {
+        if (!mergedNames.some((n) => n.toLowerCase() === s.toLowerCase())) mergedNames.push(s);
+      }
+
+      for (const projName of mergedNames) {
+        const active = !isAll && selectedLower.has(projName.toLowerCase());
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "gov-filter-pill" + (active ? " active" : "");
+        btn.textContent = projName;
+        btn.addEventListener("click", async () => {
+          let next;
+          if (isAll) {
+            next = [projName];
+          } else if (active) {
+            next = selected.filter((x) => x.toLowerCase() !== projName.toLowerCase());
+          } else {
+            next = [...selected, projName];
+          }
+          await api("/api/settings", { method: "POST", body: JSON.stringify({ [configKey]: next }) });
+          if (overview?.config) overview.config[configKey] = next;
+          renderProjectPillGroup(containerId, configKey, next, allProjects);
+          const label = next.length === 0 ? "全部项目" : next.join("、");
+          toast((configKey === "autoOrganizeProjects" ? "自动整理项目：" : "自动体检项目：") + label);
+        });
+        box.appendChild(btn);
+      }
+    }
+
+    async function renderAutoProjectPills(cfg) {
+      try {
+        const preview = await api("/api/organize/audit-preview");
+        const list = Array.isArray(preview?.projects) ? preview.projects.map((p) => p.project).filter(Boolean) : [];
+        if (list.length > 0) _cachedAutoProjects = list;
+      } catch {}
+      renderProjectPillGroup("auto-org-proj-pills", "autoOrganizeProjects", cfg?.autoOrganizeProjects || [], _cachedAutoProjects);
+      renderProjectPillGroup("auto-audit-proj-pills", "autoKnowledgeAuditProjects", cfg?.autoKnowledgeAuditProjects || [], _cachedAutoProjects);
     }
 
     // Observable Organizer Window
