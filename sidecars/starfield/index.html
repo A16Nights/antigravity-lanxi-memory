@@ -369,7 +369,7 @@
       padding: 8px 10px;
       border-radius: 10px;
       border: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.28);
+      background: var(--card-2);
     }
     .org-kpi .k { font-size: 11px; color: var(--muted); }
     .org-kpi .v { font-size: 18px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
@@ -434,7 +434,7 @@
       padding: 9px 10px;
       border-radius: 10px;
       border: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.32);
+      background: var(--card-2);
       cursor: pointer;
       transition: border-color 0.16s ease, transform 0.16s ease;
     }
@@ -1053,7 +1053,7 @@
               <button class="sm" onclick="copyBriefing()">复制</button>
             </div>
           </div>
-          <pre id="briefing-preview" style="margin:0;white-space:pre-wrap;font-size:12px;line-height:1.55;max-height:190px;overflow:auto;padding:10px;border-radius:8px;background:rgba(15,23,42,0.35);border:1px solid var(--border);color:var(--text);">暂无项目记忆</pre>
+          <pre id="briefing-preview" style="margin:0;white-space:pre-wrap;font-size:12px;line-height:1.55;max-height:190px;overflow:auto;padding:10px;border-radius:8px;background:var(--card-2);border:1px solid var(--border);color:var(--text);">暂无项目记忆</pre>
         </div>
 
         <div class="card stack">
@@ -1068,7 +1068,7 @@
             </div>
           </div>
           <div class="muted">粘贴到 Claude Code / Cursor / Codex 等任意 MCP 客户端，即可直接共用同一个蓝汐记忆库。</div>
-          <pre id="mcp-share-preview" style="margin:0;white-space:pre-wrap;word-break:break-all;font-size:11.5px;line-height:1.45;max-height:155px;overflow:auto;padding:10px;border-radius:8px;background:rgba(15,23,42,0.35);border:1px solid var(--border);color:var(--text);">加载中...</pre>
+          <pre id="mcp-share-preview" style="margin:0;white-space:pre-wrap;word-break:break-all;font-size:11.5px;line-height:1.45;max-height:155px;overflow:auto;padding:10px;border-radius:8px;background:var(--card-2);border:1px solid var(--border);color:var(--text);">加载中...</pre>
         </div>
       </div>
 
@@ -1095,7 +1095,7 @@
         </div>
 
         <div class="two-col">
-          <div class="stack" style="padding:10px;border-radius:10px;background:rgba(15,23,42,0.22);border:1px solid var(--border);">
+          <div class="stack" style="padding:10px;border-radius:10px;background:var(--card-2);border:1px solid var(--border);">
             <div class="row between">
               <strong>✨ 自动整理总结记忆（聊天模型）</strong>
               <span id="tog-llm" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" onclick="toggleLocalAi('llmEnabled')"></span>
@@ -1109,12 +1109,12 @@
             <input id="ai-llm-model" placeholder="如 deepseek-chat / gpt-4o-mini" />
             <label class="muted" style="font-size:11.5px;">API 密钥（Key）</label>
             <div class="row">
-              <input id="ai-llm-key" type="password" placeholder="粘贴 API Key（已保存时留空不变）" style="flex:1;" />
+              <input id="ai-llm-key" type="password" placeholder="粘贴 API Key（已保存时留空不变）" style="flex:1;background:var(--card);" />
               <button class="sm danger" onclick="clearAiKey('llm')">清空</button>
             </div>
           </div>
 
-          <div class="stack" style="padding:10px;border-radius:10px;background:rgba(15,23,42,0.22);border:1px solid var(--border);">
+          <div class="stack" style="padding:10px;border-radius:10px;background:var(--card-2);border:1px solid var(--border);">
             <div class="row between">
               <strong>🔍 按意思联想搜索（向量模型 · 可选）</strong>
               <span id="tog-emb" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" onclick="toggleLocalAi('embeddingEnabled')"></span>
@@ -1128,7 +1128,7 @@
             <input id="ai-emb-model" placeholder="如 BAAI/bge-m3 / nomic-embed-text / text-embedding-3-small" />
             <label class="muted" style="font-size:11.5px;">API 密钥（留空自动复用左侧密钥）</label>
             <div class="row">
-              <input id="ai-emb-key" type="password" placeholder="留空复用左侧 Key，无需重复填写" style="flex:1;" />
+              <input id="ai-emb-key" type="password" placeholder="留空复用左侧 Key，无需重复填写" style="flex:1;background:var(--card);" />
               <button class="sm danger" onclick="clearAiKey('embedding')">清空</button>
             </div>
           </div>
@@ -1286,7 +1286,7 @@
       </div>
 
       <!-- Run controls -->
-      <div class="row between" style="flex-wrap:wrap;gap:8px;padding:10px;border-radius:10px;background:rgba(15,23,42,0.3);border:1px solid var(--border);">
+      <div class="row between" style="flex-wrap:wrap;gap:8px;padding:10px;border-radius:10px;background:var(--card-2);border:1px solid var(--border);">
         <div id="org-opts-episodic" class="row" style="flex-wrap:wrap;gap:8px;">
           <label class="row" style="gap:4px;font-size:12px;">
             <span class="muted">本次条数</span>
