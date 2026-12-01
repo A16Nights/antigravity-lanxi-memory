@@ -728,6 +728,18 @@ test("v1.5.5 security & correctness: Sidecar auth/CSRF, prompt isolation, rollba
       assert.equal(fs.existsSync(epMove.filePath), true, "old-layer file must remain intact on disk failure");
       assert.equal(fs.existsSync(path.join(tmpDir, "vault", "knowledge", `${epMove.id}.md`)), false);
 
+      // forgetMemory SQLite failure must keep active file intact and remove orphan archive file
+      const origTx = eng.runInImmediateTransaction.bind(eng);
+      eng.runInImmediateTransaction = () => {
+        throw new Error("SIMULATED_FORGET_TX_FAIL");
+      };
+      assert.throws(() => {
+        eng.forgetMemory(epMove.id, { reason: "test_rollback", override: true });
+      }, /SIMULATED_FORGET_TX_FAIL/);
+      eng.runInImmediateTransaction = origTx;
+      assert.equal(fs.existsSync(epMove.filePath), true, "active file must stay intact when forgetMemory fails");
+      assert.equal(fs.existsSync(path.join(tmpDir, "vault", "archive", `${epMove.id}.md`)), false);
+
       // Prepare malicious memory & external doc for PreInvocation prompt-injection isolation test
       eng.updateSettings({ autoRecall: true, recallStrictness: "balanced", autoRecallMinScore: 0.55 });
       eng.writeMemory({
