@@ -75,6 +75,7 @@ export function initGovernanceConflicts(bridge) {
   const state = {
     open: false,
     loading: false,
+    loadError: null,
     limit: 10,
     offset: 0,
     total: 0,
@@ -82,6 +83,8 @@ export function initGovernanceConflicts(bridge) {
     focusedPairId: null,
     undoTimer: null,
     lastBatchId: null,
+    inFlightPairs: new Set(),
+    isRollingBack: false,
   };
 
   // Mount drawer DOM once via safe DOM API
@@ -156,11 +159,16 @@ export function initGovernanceConflicts(bridge) {
     headerBadge.textContent = String(count);
     const topBtn = document.getElementById("gov-conflict-btn");
     const topCount = document.getElementById("gov-conflict-count");
-    if (topCount) topCount.textContent = String(count);
+    if (topCount) {
+      topCount.textContent = String(count);
+      topCount.classList.toggle("hidden", count === 0);
+    }
     if (topBtn) topBtn.classList.toggle("has-conflicts", count > 0);
   }
 
   async function runResolve(pair, keepId, targetId, action, buttonsToDisable) {
+    if (state.inFlightPairs.has(pair.pairId) || state.isRollingBack) return;
+    state.inFlightPairs.add(pair.pairId);
     for (const b of buttonsToDisable) b.disabled = true;
     try {
       const res = await api("/api/governance/conflicts/resolve", {
@@ -178,6 +186,7 @@ export function initGovernanceConflicts(bridge) {
       }
       await loadConflicts();
       await refreshStarfield?.();
+      window.__lanxiGovernanceJournal?.refreshJournal?.();
 
       if (res.journalBatchId) {
         showUndoToast(`已裁决并保留 ${keepId}（已写入事务快照）`, res.journalBatchId);
@@ -187,11 +196,24 @@ export function initGovernanceConflicts(bridge) {
     } catch (err) {
       toast(`裁决失败：${err.message || err}`);
       for (const b of buttonsToDisable) b.disabled = false;
+    } finally {
+      state.inFlightPairs.delete(pair.pairId);
     }
   }
 
   function renderList() {
     bodyEl.textContent = "";
+
+    if (state.loadError) {
+      const errBox = el("div", "gov-error-box");
+      errBox.appendChild(el("div", "title-sm", "冲突列表加载失败"));
+      errBox.appendChild(el("div", "muted", state.loadError));
+      const retryBtn = el("button", "sm primary", "↻ 重试");
+      retryBtn.addEventListener("click", () => loadConflicts());
+      errBox.appendChild(retryBtn);
+      bodyEl.appendChild(errBox);
+      return;
+    }
 
     if (state.loading && state.items.length === 0) {
       bodyEl.appendChild(el("div", "gov-empty", "正在加载待裁决冲突..."));
@@ -289,6 +311,7 @@ export function initGovernanceConflicts(bridge) {
 
   async function loadConflicts() {
     state.loading = true;
+    state.loadError = null;
     if (state.open) renderList();
     try {
       const data = await api(`/api/governance/conflicts?limit=${state.limit}&offset=${state.offset}`);
@@ -302,7 +325,9 @@ export function initGovernanceConflicts(bridge) {
       }
       updateBadges(state.total);
     } catch (err) {
-      if (state.open) toast(`加载冲突列表失败：${err.message || err}`);
+      state.loadError = err?.message || String(err);
+      state.items = [];
+      if (state.open) toast(`加载冲突列表失败：${state.loadError}`);
     } finally {
       state.loading = false;
       if (state.open) renderList();
@@ -318,13 +343,18 @@ export function initGovernanceConflicts(bridge) {
 
   function closeDrawer() {
     state.open = false;
+    state.focusedPairId = null;
+    clearConflictHighlight?.();
     backdrop.classList.remove("open");
     backdrop.setAttribute("aria-hidden", "true");
   }
 
   undoBtn.addEventListener("click", async () => {
     const bid = state.lastBatchId;
-    if (!bid) return;
+    if (!bid || state.isRollingBack) return;
+    clearTimeout(state.undoTimer);
+    state.undoTimer = null;
+    state.isRollingBack = true;
     undoBtn.disabled = true;
     undoBtn.textContent = "撤销中...";
     try {
@@ -335,11 +365,14 @@ export function initGovernanceConflicts(bridge) {
       hideUndoToast();
       await loadConflicts();
       await refreshStarfield?.();
+      window.__lanxiGovernanceJournal?.refreshJournal?.();
       toast("已撤销刚才的冲突裁决，双方节点与冲突边已还原");
     } catch (err) {
       hideUndoToast();
       toast(`撤销失败：${err.message || err}`);
       await loadConflicts();
+    } finally {
+      state.isRollingBack = false;
     }
   });
 

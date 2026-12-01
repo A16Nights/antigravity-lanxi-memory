@@ -192,7 +192,7 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "GET" && pathname.startsWith("/assets/")) {
     const relName = pathname.slice("/assets/".length);
-    if (!/^[a-zA-Z0-9._-]+\.(mjs|js|css)$/.test(relName)) {
+    if (relName.includes("..") || !/^[a-zA-Z0-9._-]+\.(mjs|js|css)$/.test(relName)) {
       res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
       res.end("Not Found");
       return;
@@ -458,7 +458,8 @@ const server = http.createServer(async (req, res) => {
         } catch (cfErr) {
           const msg = cfErr?.message || String(cfErr);
           const isNotFound = cfErr?.statusCode === 404 || /not found|不存在|未找到/i.test(msg);
-          sendJson(res, isNotFound ? 404 : (cfErr?.statusCode || 400), { ok: false, error: msg });
+          const status = isNotFound ? 404 : (Number.isInteger(cfErr?.statusCode) ? cfErr.statusCode : 500);
+          sendJson(res, status, { ok: false, error: msg });
         }
         return;
       }

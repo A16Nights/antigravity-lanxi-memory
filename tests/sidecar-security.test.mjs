@@ -174,6 +174,14 @@ test("sidecar-security: enforces Bearer auth, rejects ?token= & cross-origin CSR
       });
       assert.equal(rEvil.status, 403, `POST ${endpoint} with cross-origin Origin must return 403`);
     }
+
+    // 7. Static /assets/* path traversal protection (raw .. and percent-encoded %2e%2e)
+    for (const travPath of ["/assets/../server.mjs", "/assets/%2e%2e/server.mjs", "/assets/..%2fserver.mjs"]) {
+      const rTrav = await fetch(`${srv.baseUrl}${travPath}`);
+      assert.ok([400, 403, 404].includes(rTrav.status), `${travPath} must be rejected`);
+      const txt = await rTrav.text();
+      assert.equal(txt.includes("LanxiEngine"), false, "traversal response must never leak server source");
+    }
   } finally {
     if (srv?.child) {
       srv.child.kill();

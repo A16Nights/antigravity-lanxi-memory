@@ -702,7 +702,8 @@
       </div>
 
       <div class="row">
-        <button id="gov-conflict-btn" class="sm gov-conflict-pill" title="打开双向冲突裁决工作台">⚖ 冲突 <span id="gov-conflict-count" class="badge">0</span></button>
+        <button id="gov-conflict-btn" class="sm gov-conflict-pill" title="打开双向冲突裁决工作台">⚖ 冲突 <span id="gov-conflict-count" class="badge hidden">0</span></button>
+        <button id="gov-journal-btn" class="sm" title="打开批次事务时光机">🕒 时光机 <span id="gov-journal-count" class="badge hidden">0</span></button>
         <button id="theme-btn" class="sm" onclick="toggleTheme()">🌙 深海</button>
         <button class="sm" onclick="copyWebUrl()" title="复制浏览器全屏访问地址">全屏地址</button>
         <button class="primary sm" onclick="openWriteModal()">+ 刻录</button>
@@ -3762,6 +3763,7 @@
 
 <script type="module">
   import { initGovernanceConflicts } from "/assets/governance-conflicts.mjs";
+  import { initGovernanceJournal } from "/assets/governance-journal.mjs";
 
   const bridge = {
     api: (url, opts) => api(url, opts),
@@ -3788,6 +3790,7 @@
 
   window.__lanxiStarfieldBridge = bridge;
   window.__lanxiGovernanceConflicts = initGovernanceConflicts(bridge);
+  window.__lanxiGovernanceJournal = initGovernanceJournal(bridge);
 </script>
 
 </body>

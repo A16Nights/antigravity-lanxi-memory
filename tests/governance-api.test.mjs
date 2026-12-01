@@ -121,10 +121,14 @@ test("v2.1.0 Commit 1: 3 backend P2s closed (sqlite-vec degraded status, merge r
     const mergedEdges = engine.db.prepare("SELECT COUNT(*) AS c FROM edges WHERE relation = 'merged_from'").get().c;
     assert.equal(mergedEdges, 0, "merged_from edges must be cleaned on merge rollback");
 
-    // P1-2: mid-merge error must not leave orphan journal batch
+    // P1-2: mid-merge partial write error must trigger rollbackBatch (restoring disk .md) and leave no orphan journal batch
     const origUpdate = engine.updateMemory.bind(engine);
     const beforeBatches = engine.countJournalBatches({ onlyUnrolled: true });
-    engine.updateMemory = () => { throw new Error("simulated_merge_failure"); };
+    engine.updateMemory = () => {
+      // Simulate partial disk write before throwing
+      fs.writeFileSync(keepMdPath, "CORRUPTED_PARTIAL_WRITE", "utf8");
+      throw new Error("simulated_merge_failure");
+    };
     try {
       assert.throws(() => {
         applyKnowledgeAuditDecision(engine, {
@@ -137,7 +141,16 @@ test("v2.1.0 Commit 1: 3 backend P2s closed (sqlite-vec degraded status, merge r
     } finally {
       engine.updateMemory = origUpdate;
     }
+    assert.equal(fs.readFileSync(keepMdPath, "utf8"), origKeepMd, "partial disk write before error must be restored via rollbackBatch");
     assert.equal(engine.countJournalBatches({ onlyUnrolled: true }), beforeBatches, "failed merge must clean up orphan journal batch");
+
+    // P2: duplicate journal_rollback rows in audit_log for same target_id must be deduplicated in countBatches & listBatches
+    const dupBatchId = "dup_rb_batch_001";
+    const dupDetail = JSON.stringify({ originalAction: "merge", restoredIds: ["m_keep"], originalCreatedAt: 1700550000 });
+    engine.db.prepare("INSERT INTO audit_log (ts, action, target_id, detail_json) VALUES (?, 'journal_rollback', ?, ?)").run(1700550001, dupBatchId, dupDetail);
+    engine.db.prepare("INSERT INTO audit_log (ts, action, target_id, detail_json) VALUES (?, 'journal_rollback', ?, ?)").run(1700550002, dupBatchId, dupDetail);
+    assert.equal(engine.countJournalBatches(), engine.listJournalBatches({ limit: 1000 }).length, "countBatches must match deduplicated listBatches total");
+    assert.equal(engine.countJournalBatches({ action: "merge" }), engine.listJournalBatches({ limit: 1000, action: "merge" }).length);
 
     // P2 #3: resolveConflict('supersede') rollback restores BOTH keepRow (pending_conflict + contradicts edges) and targetRow
     engine.writeMemory({
@@ -281,9 +294,16 @@ test("v2.1.0 Commit 1: /api/governance/* HTTP contract (conflicts pagination, 40
     const rMissing = await fetch(`${srv.baseUrl}/api/governance/conflicts/resolve`, {
       method: "POST",
       headers: postHdr,
-      body: JSON.stringify({ keepId: "gov_a" }),
+      body: JSON.stringify({ keepId: " " }),
     });
     assert.equal(rMissing.status, 400);
+
+    const rSameId = await fetch(`${srv.baseUrl}/api/governance/conflicts/resolve`, {
+      method: "POST",
+      headers: postHdr,
+      body: JSON.stringify({ keepId: "gov_a", targetId: "gov_a", action: "supersede" }),
+    });
+    assert.equal(rSameId.status, 400);
 
     const rBadAct = await fetch(`${srv.baseUrl}/api/governance/conflicts/resolve`, {
       method: "POST",
@@ -357,24 +377,28 @@ test("v2.1.0 fix(governance): journal pagination exceeds 100 batches without tru
     assert.equal(page.offset, 100);
     assert.equal(page.items.length, 5);
 
-    // Commit 2: /assets/* static asset serving, traversal guard, and zero-innerHTML XSS hygiene
+    // Commit 2 & 3: /assets/* static asset serving, traversal guard, and zero-innerHTML XSS hygiene
     const rHtml = await fetch(`${srv.baseUrl}/`);
     assert.equal(rHtml.status, 200);
     const html = await rHtml.text();
     assert.ok(html.includes('/assets/governance.css'), "index.html must load governance.css");
     assert.ok(html.includes('id="gov-conflict-btn"'), "index.html must mount topbar conflict button");
+    assert.ok(html.includes('id="gov-journal-btn"'), "index.html must mount topbar journal button");
     assert.ok(html.includes('/assets/governance-conflicts.mjs'), "index.html must load governance-conflicts.mjs");
+    assert.ok(html.includes('/assets/governance-journal.mjs'), "index.html must load governance-journal.mjs");
 
     const rCss = await fetch(`${srv.baseUrl}/assets/governance.css`);
     assert.equal(rCss.status, 200);
     assert.match(rCss.headers.get("content-type") || "", /text\/css/i);
     assert.equal(rCss.headers.get("x-content-type-options"), "nosniff");
 
-    const rJs = await fetch(`${srv.baseUrl}/assets/governance-conflicts.mjs`);
-    assert.equal(rJs.status, 200);
-    assert.match(rJs.headers.get("content-type") || "", /javascript/i);
-    const jsSource = await rJs.text();
-    assert.equal(/\b(innerHTML|outerHTML|insertAdjacentHTML)\b/.test(jsSource), false, "governance-conflicts.mjs must never use unsafe HTML sinks");
+    for (const modFile of ["governance-conflicts.mjs", "governance-journal.mjs"]) {
+      const rJs = await fetch(`${srv.baseUrl}/assets/${modFile}`);
+      assert.equal(rJs.status, 200);
+      assert.match(rJs.headers.get("content-type") || "", /javascript/i);
+      const jsSource = await rJs.text();
+      assert.equal(/\b(innerHTML|outerHTML|insertAdjacentHTML)\b/.test(jsSource), false, `${modFile} must never use unsafe HTML sinks`);
+    }
 
     const rTrav1 = await fetch(`${srv.baseUrl}/assets/..%2Fserver.mjs`);
     assert.equal(rTrav1.status, 404);
