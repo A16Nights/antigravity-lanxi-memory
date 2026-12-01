@@ -4,9 +4,14 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { LanxiEngine } from "../lib/engine.mjs";
 import { countPendingEpisodic } from "../lib/organizer.mjs";
+import {
+  COOLDOWN_MS,
+  STALE_LOCK_MS,
+  isInOrganizeCooldown,
+  isPidAlive,
+} from "./auto-organize-worker.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const AUTO_ORGANIZE_COOLDOWN_MS = 30 * 60 * 1000;
 
 function maybeSpawnAutoOrganize(engine, cfg) {
   try {
@@ -14,13 +19,15 @@ function maybeSpawnAutoOrganize(engine, cfg) {
     const hasKey = Boolean(String(cfg.ai?.llmApiKey || process.env.LANXI_LLM_API_KEY || "").trim());
     if (!hasKey) return;
 
+    const statePath = path.join(engine.dataDir, "organize-state.json");
+    if (isInOrganizeCooldown(statePath, { cooldownMs: COOLDOWN_MS })) return;
+
     const lockPath = path.join(engine.dataDir, ".auto-organize.lock");
     if (fs.existsSync(lockPath)) {
       try {
         const meta = JSON.parse(fs.readFileSync(lockPath, "utf8"));
         const age = Date.now() - Number(meta.ts || 0);
-        if (meta.running && age < 15 * 60 * 1000) return;
-        if (!meta.running && age < AUTO_ORGANIZE_COOLDOWN_MS) return;
+        if (isPidAlive(meta.pid) && age < STALE_LOCK_MS) return;
       } catch {}
     }
 

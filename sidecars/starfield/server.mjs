@@ -139,6 +139,7 @@ function checkCsrf(req, port) {
     const allowed = new Set([
       `http://127.0.0.1:${port}`,
       `http://localhost:${port}`,
+      `http://[::1]:${port}`,
     ]);
     if (!allowed.has(origin.trim())) {
       return { ok: false, status: 403, error: "Forbidden origin" };

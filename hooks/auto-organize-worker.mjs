@@ -64,13 +64,19 @@ export function acquireOrganizeLock(lockPath, { staleMs = STALE_LOCK_MS, now = D
     return { acquired: false, reason: "locked" };
   }
 
+  const stalePath = `${lockPath}.stale.${process.pid}.${now}`;
   try {
-    fs.unlinkSync(lockPath);
+    fs.renameSync(lockPath, stalePath);
   } catch (err) {
-    if (err && err.code !== "ENOENT") {
-      return { acquired: false, reason: "unlink_failed" };
+    if (err && err.code === "ENOENT") {
+      // Another process already reclaimed the stale lock
+    } else {
+      return { acquired: false, reason: "reclaim_race_lost" };
     }
   }
+  try {
+    if (fs.existsSync(stalePath)) fs.unlinkSync(stalePath);
+  } catch {}
 
   try {
     tryCreateLockFile(lockPath, now);
@@ -125,6 +131,7 @@ async function main() {
   const lockPath = path.join(engine.dataDir, ".auto-organize.lock");
   const statePath = path.join(engine.dataDir, "organize-state.json");
   let lockHeld = false;
+  let didRunOrganize = false;
   let hadError = false;
   try {
     const cfg = engine.loadConfig();
@@ -143,6 +150,7 @@ async function main() {
     // Re-check cooldown after acquiring lock to avoid race at boundary
     if (isInOrganizeCooldown(statePath)) return;
 
+    didRunOrganize = true;
     await runOrganizeSession(engine, {
       mode: "auto",
       maxNodes: Math.min(12, threshold),
@@ -155,7 +163,9 @@ async function main() {
     hadError = true;
   } finally {
     if (lockHeld) {
-      recordOrganizeFinished(statePath, { error: hadError });
+      if (didRunOrganize) {
+        recordOrganizeFinished(statePath, { error: hadError });
+      }
       releaseOrganizeLock(lockPath);
     }
     engine.close();

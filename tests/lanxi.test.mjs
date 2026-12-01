@@ -661,6 +661,7 @@ test("v1.5.5 security & correctness: Sidecar auth/CSRF, prompt isolation, rollba
       { id: "n3", layer: "knowledge", title: "低覆盖", preview: "只撞了一个词", score: 4.0, termCoverage: 0.2 },
     ];
     assert.equal(filterRecallResults(lowCovHighScore, { minScore: 0.55, query: "网关 端口 超时 排查" }).length, 0);
+    assert.equal(filterRecallResults(lowCovHighScore, { minScore: 0.55, minCoverage: 0, query: "网关 端口 超时 排查" }).length, 1);
 
     const goodBatch = [
       { id: "g1", layer: "knowledge", title: "高相关", preview: "精准命中", score: 3.5, termCoverage: 0.75 },
@@ -708,6 +709,24 @@ test("v1.5.5 security & correctness: Sidecar auth/CSRF, prompt isolation, rollba
       eng.stmtUpsertNode.run = origRun;
       assert.equal(fs.readFileSync(valid.filePath, "utf8"), beforeUpdateRaw);
       assert.equal(eng.readMemory(valid.id).title, "原始内容标题");
+
+      // Cross-layer update failure during persistNodeToDisk must keep old-layer file intact
+      const epMove = eng.writeMemory({
+        id: "cross_layer_safe_node",
+        layer: "episodic",
+        title: "跨层保护测试",
+        content: "跨层落盘失败时旧文件绝不能被提前删除。",
+      });
+      const origPersist = eng.persistNodeToDisk.bind(eng);
+      eng.persistNodeToDisk = () => {
+        throw new Error("SIMULATED_DISK_FULL");
+      };
+      assert.throws(() => {
+        eng.updateMemory(epMove.id, { layer: "knowledge", importance: 0.8, importanceSource: "confirmed" });
+      }, /SIMULATED_DISK_FULL/);
+      eng.persistNodeToDisk = origPersist;
+      assert.equal(fs.existsSync(epMove.filePath), true, "old-layer file must remain intact on disk failure");
+      assert.equal(fs.existsSync(path.join(tmpDir, "vault", "knowledge", `${epMove.id}.md`)), false);
 
       // Prepare malicious memory & external doc for PreInvocation prompt-injection isolation test
       eng.updateSettings({ autoRecall: true, recallStrictness: "balanced", autoRecallMinScore: 0.55 });
@@ -778,6 +797,17 @@ test("v1.5.5 security & correctness: Sidecar auth/CSRF, prompt isolation, rollba
     releaseOrganizeLock(lockPath);
     assert.equal(fs.existsSync(lockPath), false);
 
+    // Cooldown early-exit must NOT overwrite organize-state.json lastFinishedAt
+    const statePath = path.join(tmpDir, "organize-state.json");
+    const fixedTs = Date.now() - 5 * 60 * 1000;
+    fs.writeFileSync(statePath, JSON.stringify({ lastFinishedAt: fixedTs, pid: 1234, error: false }), "utf8");
+    const workerCool = spawnSync("node", [path.join(ROOT_DIR, "hooks", "auto-organize-worker.mjs")], {
+      env: preEnv,
+      encoding: "utf8",
+    });
+    assert.equal(workerCool.status, 0);
+    assert.equal(JSON.parse(fs.readFileSync(statePath, "utf8")).lastFinishedAt, fixedTs);
+
     // 6. Sidecar auth & CSRF guard when no env token is configured
     const srvEnv = { ...preEnv, ANTIGRAVITY_SIDECAR_WEB_PORT: "18912" };
     delete srvEnv.ANTIGRAVITY_SIDECAR_UI_TOKEN;
@@ -825,6 +855,18 @@ test("v1.5.5 security & correctness: Sidecar auth/CSRF, prompt isolation, rollba
         body: "id=rollback_update_node",
       });
       assert.equal(badCtRes.status, 415);
+
+      // IPv6 loopback Origin is allowed by CSRF check
+      const ipv6Res = await fetch("http://127.0.0.1:18912/api/touch", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Sidecar-Token": token,
+          Origin: "http://[::1]:18912",
+        },
+        body: JSON.stringify({ id: "rollback_update_node" }),
+      });
+      assert.equal(ipv6Res.status, 200);
     } finally {
       const exited = new Promise((r) => srvProc.once("exit", r));
       srvProc.kill();
