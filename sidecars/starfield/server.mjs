@@ -358,6 +358,31 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
+      if (req.method === "GET" && pathname === "/api/journal/batches") {
+        const limit = parseInt(url.searchParams.get("limit") || "20", 10);
+        sendJson(res, 200, { ok: true, items: engine.listJournalBatches(limit) });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/journal/rollback") {
+        const body = await readBody(req);
+        sendJson(res, 200, engine.rollbackBatch(body.batchId));
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/conflicts/resolve") {
+        const body = await readBody(req);
+        sendJson(
+          res,
+          200,
+          engine.resolveConflict(body.keepId, body.targetId, {
+            action: body.action || "supersede",
+            reason: body.reason || "",
+          })
+        );
+        return;
+      }
+
       if (req.method === "POST" && pathname === "/api/touch") {
         const body = await readBody(req);
         sendJson(res, 200, engine.touchMemory(body.id));

@@ -213,6 +213,32 @@ const TOOLS = [
         sourceDir: { type: "string", description: "待导入目录的绝对路径" }
       }
     }
+  },
+  {
+    name: "cg_rollback",
+    description: "查看最近破坏性整理/归档/取代操作的事务日志批次，或按 batchId 原子回滚恢复 Markdown 与 SQLite 状态。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["list", "rollback"], description: "list=列出可回滚批次，rollback=按 batchId 执行回滚" },
+        batchId: { type: "string", description: "action=rollback 时必填的批次 ID" },
+        limit: { type: "number", description: "action=list 时最多返回的批次数（默认 20）" }
+      }
+    }
+  },
+  {
+    name: "cg_resolve_conflict",
+    description: "裁决两条冲突记忆：supersede（保留 keepId 并取代 targetId，写入可回滚快照）或 dismiss（解除双方冲突标记）。",
+    inputSchema: {
+      type: "object",
+      required: ["keepId", "targetId"],
+      properties: {
+        keepId: { type: "string", description: "保留生效的节点 ID" },
+        targetId: { type: "string", description: "被取代或解除冲突的目标节点 ID" },
+        action: { type: "string", enum: ["supersede", "dismiss"], description: "裁决动作，默认 supersede" },
+        reason: { type: "string", description: "裁决说明" }
+      }
+    }
   }
 ];
 
@@ -229,6 +255,8 @@ async function dispatchTool(name, args = {}) {
         strictProject: Boolean(args.strictProject),
         limit: args.limit ?? 8,
         includeExpired: Boolean(args.includeExpired),
+        includeHistorical: Boolean(args.includeHistorical || args.includeSuperseded),
+        asOf: typeof args.asOf === "number" ? args.asOf : null,
         touch: true,
         detailLevel: args.detailLevel || "l1",
         debug: Boolean(args.debug),
@@ -301,6 +329,17 @@ async function dispatchTool(name, args = {}) {
       return engine.getOverview();
     case "cg_import_vault":
       return engine.importFromVault(args.sourceDir);
+    case "cg_rollback": {
+      const action = String(args.action || (args.batchId ? "rollback" : "list")).trim();
+      if (action === "list") return { batches: engine.listJournalBatches(args.limit ?? 20) };
+      if (action === "rollback") return engine.rollbackBatch(args.batchId);
+      throw new Error(`未知 cg_rollback 动作: ${action}`);
+    }
+    case "cg_resolve_conflict":
+      return engine.resolveConflict(args.keepId, args.targetId, {
+        action: args.action || "supersede",
+        reason: args.reason || "",
+      });
     default:
       throw new Error(`Unknown tool: ${name}`);
   }
