@@ -90,6 +90,7 @@
 
 ### 5. 可选 AI 语义增强（默认关闭，100% 离线可用）
 - 不配置任何 API Key 即可 100% 本地离线完整运行；
+- 推荐优先通过环境变量 `LANXI_LLM_API_KEY`（以及可选 `LANXI_EMBEDDING_API_KEY`）注入密钥，避免明文落盘；若写入本地 `config.json`，在 POSIX 平台默认收紧为 `0600` 权限；
 - 在「潮汐维护 → 可选 AI 增强接口」中接入任意 OpenAI 兼容接口后，可额外解锁 **混合语义向量检索（FTS5 + Cosine Similarity）** 与 **AI 智能凝结（自动将多条零散 `episodic` 情景提炼合成为高密度 `knowledge` 节点）**。
 
 ### 6. 外部知识目录增量同步、项目活地图、溯源回滚、断点防重与跨工具 MCP 共享

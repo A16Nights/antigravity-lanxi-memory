@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import http from "node:http";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { LanxiEngine } from "../../lib/engine.mjs";
 import { testAiConnection, isMaskedPlaceholder } from "../../lib/ai-client.mjs";
@@ -64,12 +65,32 @@ const PORT = parseInt(
   process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || process.env.PORT || "18792",
   10
 );
-const TOKEN = (
-  process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN ||
-  process.env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN ||
-  process.env.ANTIGRAVITY_SIDECAR_WEB_TOKEN ||
-  ""
-).trim();
+
+function resolveSidecarToken(dataDir) {
+  const fromEnv = (
+    process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN ||
+    process.env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN ||
+    process.env.ANTIGRAVITY_SIDECAR_WEB_TOKEN ||
+    ""
+  ).trim();
+  if (fromEnv) return fromEnv;
+
+  const generated = crypto.randomBytes(32).toString("hex");
+  const tokenPath = path.join(dataDir, ".sidecar-token");
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    if (process.platform !== "win32") {
+      fs.writeFileSync(tokenPath, generated + "\n", { encoding: "utf8", mode: 0o600 });
+      try { fs.chmodSync(tokenPath, 0o600); } catch {}
+    } else {
+      fs.writeFileSync(tokenPath, generated + "\n", "utf8");
+    }
+  } catch {}
+  return generated;
+}
+
+const TOKEN = resolveSidecarToken(engine.dataDir);
+const TOKEN_BUF = Buffer.from(TOKEN, "utf8");
 
 function sendJson(res, status, data) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
@@ -94,11 +115,46 @@ function readBody(req) {
   });
 }
 
-function checkAuth(req, url) {
-  if (!TOKEN) return true;
-  const hdr = req.headers["x-codeium-sidecar-token"] || req.headers["x-sidecar-token"];
-  const q = url.searchParams.get("token");
-  return hdr === TOKEN || q === TOKEN;
+function checkAuth(req) {
+  if (!TOKEN) return false;
+  const rawHdr = req.headers["x-codeium-sidecar-token"] || req.headers["x-sidecar-token"];
+  const hdr = Array.isArray(rawHdr) ? rawHdr[0] : rawHdr;
+  if (typeof hdr !== "string" || !hdr) return false;
+  const hdrBuf = Buffer.from(hdr, "utf8");
+  if (hdrBuf.length !== TOKEN_BUF.length) return false;
+  return crypto.timingSafeEqual(hdrBuf, TOKEN_BUF);
+}
+
+function checkCsrf(req, port) {
+  const method = String(req.method || "GET").toUpperCase();
+  if (method === "GET" || method === "HEAD") return { ok: true };
+
+  const ct = String(req.headers["content-type"] || "").toLowerCase();
+  if (!ct.includes("application/json")) {
+    return { ok: false, status: 415, error: "Content-Type must be application/json" };
+  }
+
+  const origin = req.headers["origin"];
+  if (typeof origin === "string" && origin.trim() !== "") {
+    const allowed = new Set([
+      `http://127.0.0.1:${port}`,
+      `http://localhost:${port}`,
+    ]);
+    if (!allowed.has(origin.trim())) {
+      return { ok: false, status: 403, error: "Forbidden origin" };
+    }
+  }
+  return { ok: true };
+}
+
+function injectSessionTokenMeta(html, token) {
+  const safeTok = String(token || "").replace(/["&<>]/g, "");
+  const metaTag = `<meta name="lanxi-token" content="${safeTok}" />`;
+  const authShim = `<script>(function(){var m=document.querySelector('meta[name="lanxi-token"]');var t=m&&m.getAttribute('content')||'';if(!t||typeof window.fetch!=='function')return;var orig=window.fetch.bind(window);window.fetch=function(input,init){try{var u=typeof input==='string'?input:(input&&input.url)||'';if(u.indexOf('/api/')===0||u.indexOf(location.origin+'/api/')===0){init=Object.assign({},init||{});var h=new Headers(init.headers||(typeof input!=='string'&&input&&input.headers)||undefined);if(!h.has('x-codeium-sidecar-token')&&!h.has('x-sidecar-token'))h.set('X-Codeium-Sidecar-Token',t);var meth=String(init.method||(typeof input!=='string'&&input&&input.method)||'GET').toUpperCase();if(meth!=='GET'&&meth!=='HEAD'&&!h.has('content-type'))h.set('Content-Type','application/json');init.headers=h;}}catch(e){}return orig(input,init);};})();</script>`;
+  if (html.includes("</head>")) {
+    return html.replace("</head>", `  ${metaTag}\n  ${authShim}\n</head>`);
+  }
+  return `${metaTag}\n${authShim}\n${html}`;
 }
 
 let actualPort = PORT;
@@ -107,32 +163,45 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://127.0.0.1:${actualPort}`);
   const pathname = url.pathname;
 
-  if (req.method === "GET" && pathname === "/api/check-update") {
-    const force = new URL(req.url, "http://127.0.0.1").searchParams.get("force") === "1";
-    const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-    const info = await checkGithubUpdate({ pluginRoot, repo: "A16Nights/antigravity-lanxi-memory", force });
-    sendJson(res, 200, info);
-    return;
-  }
-
   if (pathname === "/healthz") {
-    sendJson(res, 200, { ok: true, service: "lanxi-starfield" });
+    sendJson(res, 200, { ok: true });
     return;
   }
 
   if (req.method === "GET" && (pathname === "/" || pathname === "/index.html")) {
-    const html = fs.readFileSync(HTML_PATH, "utf8");
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    res.end(injectAzureOnboarding(injectAzureUiKit(injectSidebarToggleWidget(html, "lanxi-memory"), "lanxi-memory"), "lanxi-memory", LANXI_ONBOARDING_GUIDE));
+    const rawHtml = fs.readFileSync(HTML_PATH, "utf8");
+    const decorated = injectAzureOnboarding(
+      injectAzureUiKit(injectSidebarToggleWidget(rawHtml, "lanxi-memory"), "lanxi-memory"),
+      "lanxi-memory",
+      LANXI_ONBOARDING_GUIDE
+    );
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    res.end(injectSessionTokenMeta(decorated, TOKEN));
     return;
   }
 
   if (pathname.startsWith("/api/")) {
-    if (!checkAuth(req, url)) {
+    if (!checkAuth(req)) {
       sendJson(res, 401, { error: "Unauthorized" });
       return;
     }
+    const csrf = checkCsrf(req, actualPort);
+    if (!csrf.ok) {
+      sendJson(res, csrf.status, { error: csrf.error });
+      return;
+    }
     try {
+      if (req.method === "GET" && pathname === "/api/check-update") {
+        const force = url.searchParams.get("force") === "1";
+        const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+        const info = await checkGithubUpdate({ pluginRoot, repo: "A16Nights/antigravity-lanxi-memory", force });
+        sendJson(res, 200, info);
+        return;
+      }
+
       engine.config = engine.loadConfig();
 
       if (await handleAzureThemeHttp(req, res)) return;
@@ -163,9 +232,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.method === "GET" && pathname === "/api/overview") {
         const overview = engine.getOverview();
-        const webUrl = TOKEN
-          ? `http://127.0.0.1:${actualPort}/?token=${encodeURIComponent(TOKEN)}`
-          : `http://127.0.0.1:${actualPort}/`;
+        const webUrl = `http://127.0.0.1:${actualPort}/`;
         sendJson(res, 200, { ...overview, webUrl });
         return;
       }
@@ -668,8 +735,7 @@ server.listen(PORT, "127.0.0.1", () => {
   try {
     const __a = server.address();
     const __p = (__a && typeof __a === "object" && __a.port) ? __a.port : Number(PORT) || 0;
-    const __t = (process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN || process.env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN || process.env.ANTIGRAVITY_SIDECAR_WEB_TOKEN || "").trim();
-    const __u = __t ? `http://127.0.0.1:${__p}/?token=${encodeURIComponent(__t)}` : `http://127.0.0.1:${__p}/`;
+    const __u = `http://127.0.0.1:${__p}/`;
     registerSidecarRuntime("lanxi-memory", { port: __p, url: __u });
   } catch {}
 });

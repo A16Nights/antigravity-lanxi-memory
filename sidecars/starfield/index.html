@@ -1380,8 +1380,7 @@
   <div id="toast" class="toast"></div>
 
   <script>
-    const params = new URLSearchParams(location.search);
-    const TOKEN = params.get("token") || "";
+    const TOKEN = document.querySelector('meta[name="lanxi-token"]')?.getAttribute("content") || "";
     let overview = null;
     let currentView = "starfield";
     let layerFilter = "";
@@ -2648,13 +2647,13 @@
     }
 
     function ensureOrganizeStream() {
-      if (!organizeSse && typeof EventSource !== "undefined") {
-        const q = TOKEN ? `?token=${encodeURIComponent(TOKEN)}` : "";
-        const es = new EventSource(`/api/organize/stream${q}`);
-        organizeSse = es;
-        const onPayload = (ev) => {
+      if (!organizeSse && typeof fetch === "function") {
+        const ac = new AbortController();
+        const handle = { close: () => { try { ac.abort(); } catch {} } };
+        organizeSse = handle;
+        const onPayload = (rawData) => {
           try {
-            const data = JSON.parse(ev.data || "{}");
+            const data = JSON.parse(rawData || "{}");
             if (data.active) organizeLiveJob = data.active;
             if (Array.isArray(data.history)) {
               organizeHistoryCache = data.history;
@@ -2663,17 +2662,42 @@
             renderOrganizeModal();
           } catch {}
         };
-        es.addEventListener("snapshot", onPayload);
-        es.addEventListener("progress", onPayload);
-        es.addEventListener("done", (ev) => {
-          onPayload(ev);
-          stopOrganizePolling();
-          refreshAll().catch(() => {});
-        });
-        es.onerror = () => {
-          try { es.close(); } catch {}
-          organizeSse = null;
-        };
+        const headers = TOKEN ? { "X-Codeium-Sidecar-Token": TOKEN } : {};
+        fetch("/api/organize/stream", { headers, signal: ac.signal })
+          .then(async (res) => {
+            if (!res.ok || !res.body) throw new Error("SSE stream unavailable");
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder("utf-8");
+            let buf = "";
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buf += decoder.decode(value, { stream: true });
+              const frames = buf.split("\n\n");
+              buf = frames.pop() || "";
+              for (const frame of frames) {
+                let evName = "message";
+                const dataLines = [];
+                for (const line of frame.split("\n")) {
+                  if (line.startsWith("event:")) evName = line.slice(6).trim();
+                  else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+                }
+                const payload = dataLines.join("\n");
+                if (!payload) continue;
+                if (evName === "snapshot" || evName === "progress") {
+                  onPayload(payload);
+                } else if (evName === "done") {
+                  onPayload(payload);
+                  stopOrganizePolling();
+                  refreshAll().catch(() => {});
+                }
+              }
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            if (organizeSse === handle) organizeSse = null;
+          });
       }
       if (!organizePollTimer) {
         organizePollTimer = setInterval(async () => {
@@ -3611,7 +3635,7 @@
 (function initAgyUpdateChecker() {
   if (window.__agyUpdateCheckerInit) return;
   window.__agyUpdateCheckerInit = true;
-  const tok = new URLSearchParams(location.search).get("token") || "";
+  const tok = document.querySelector('meta[name="lanxi-token"]')?.getAttribute("content") || "";
   let lastInfo = null;
 
   function showTip(msg) {

@@ -86,6 +86,7 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 
 ### 5. Optional AI Semantic Enhancement (Off by Default)
 - Runs 100% locally offline without any API key.
+- Prefer passing keys via environment variables `LANXI_LLM_API_KEY` (and optional `LANXI_EMBEDDING_API_KEY`) rather than storing plaintext keys on disk; local `config.json` is written with `0600` permissions on POSIX systems.
 - Optionally configure any OpenAI-compatible endpoint in Maintenance to unlock **Hybrid Vector Search (FTS5 + Cosine Similarity)** and **AI Distillation** (condensing scattered `episodic` notes into dense `knowledge` nodes).
 
 ### 6. External Knowledge Sync, Project Briefing, Provenance Rollback & Cross-Tool MCP Share
