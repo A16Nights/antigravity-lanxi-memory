@@ -141,7 +141,22 @@ test("store-sqlite: PRAGMA user_version in-place migration from legacy v0 schema
     }
     assert.ok(warned.includes("99"));
     assert.equal(store.schemaVersionMismatch?.current, 99);
+    assert.equal(Number(store.db.prepare("PRAGMA query_only").get()?.query_only), 1, "PRAGMA query_only must be ON");
     assert.throws(() => store.runInImmediateTransaction(() => {}), /newer than supported/);
+    // Direct non-transactional writes must also be blocked (both via assertWritable and SQLite query_only)
+    assert.throws(() => store.deleteNodeRecords("legacy_1"), /newer than supported/);
+    assert.throws(
+      () =>
+        store.stmtUpsertNode.run(
+          "rogue_node", "knowledge", "Rogue", "Rogue", "Rogue body", "[]", "[]",
+          0.5, 0, 0.8, "active", "unverified", 0, 100, 100, 100, null, null, null,
+          "user", "test", "/tmp/rogue.md", "hr", "{}"
+        ),
+      /readonly/i
+    );
+    // Read-only queries still work and the database was not silently mutated
+    assert.equal(store.getNodeById("legacy_1")?.id, "legacy_1");
+    assert.equal(store.getNodeById("rogue_node"), undefined);
   } finally {
     try { legacyDb?.close(); } catch {}
     try { store?.close(); } catch {}

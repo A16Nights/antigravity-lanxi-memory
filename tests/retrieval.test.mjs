@@ -155,6 +155,41 @@ test("retrieval: strictness tiers, bidirectional conflict/supersedes alerts, and
       assert.equal(vecRes.length, 1);
       assert.equal(vecRes[0].id, "target_proj_hit");
       assert.equal(vecRes[0].debug.vectorUsed, true);
+
+      // Substring collision test: 50 high-importance "proj-legacy" nodes must not crowd out 2 "proj" nodes
+      store.runInImmediateTransaction(() => {
+        for (let i = 0; i < 50; i++) {
+          const id = `legacy_collision_${i}`;
+          store.stmtUpsertNode.run(
+            id, "knowledge", `历史遗留节点 ${i}`, `历史遗留摘要 ${i}`, `历史遗留正文 ${i}`, "[]", "[]",
+            0.98, 1, 0.9, "active", "verified", 0, ts, ts, ts, null, null, null,
+            "assistant", "test", `/tmp/${id}.md`, `h_lc_${i}`, JSON.stringify({ project: "proj-legacy" })
+          );
+          store.stmtUpsertEmbedding.run(id, "mock-emb", 4, vecBuf, ts);
+        }
+        for (let i = 1; i <= 2; i++) {
+          const id = `exact_proj_${i}`;
+          store.stmtUpsertNode.run(
+            id, "knowledge", `目标项目节点 ${i}`, `目标项目摘要 ${i}`, `目标项目正文 ${i}`, "[]", "[]",
+            0.25, 0, 0.8, "active", "verified", 0, ts - 5000, ts - 5000, ts - 5000, null, null, null,
+            "assistant", "test", `/tmp/${id}.md`, `h_ep_${i}`, JSON.stringify({ project: "proj" })
+          );
+          store.stmtUpsertEmbedding.run(id, "mock-emb", 4, vecBuf, ts);
+        }
+      });
+
+      const collisionRes = await retrieval.recallHybrid({
+        query: "毫无字面重叠的纯向量查询",
+        project: "proj",
+        strictProject: true,
+        limit: 5,
+        touch: false,
+        detailLevel: "l1",
+        debug: true,
+      });
+      assert.equal(collisionRes.length, 2, "both exact 'proj' nodes must be recalled despite 50 'proj-legacy' nodes");
+      assert.deepEqual(collisionRes.map((x) => x.id).sort(), ["exact_proj_1", "exact_proj_2"]);
+      assert.equal(collisionRes[0].debug.vectorUsed, true);
     } finally {
       await new Promise((r) => mockEmbSrv.close(r));
     }
