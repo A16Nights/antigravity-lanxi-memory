@@ -6,14 +6,15 @@ import path from "node:path";
 import {
   resolveAzureSuiteMode,
   isAzureSuiteEnabled,
+  readSuiteJsonSafe,
   readAzureThemeFile,
   readSidebarNavFile,
   readSoulConfigFile,
   resetSuiteAdapterWarningsForTest,
 } from "../lib/suite-adapter.mjs";
 import { readAzureThemeConfig } from "../lib/azure-theme.mjs";
-import { readSidebarNavConfig } from "../lib/sidebar-nav.mjs";
-import { resolveActivePersona } from "../lib/recall-filter.mjs";
+import { readSidebarNavConfig, isLeftSidebarEnabled } from "../lib/sidebar-nav.mjs";
+import { resolveActivePersona, isPersonaMemoryDisabled } from "../lib/recall-filter.mjs";
 
 test("suite-adapter: auto/on/off modes, clean empty HOME zero-error skip, and corrupt JSON isolation", () => {
   const emptyHome = fs.mkdtempSync(path.join(os.tmpdir(), "lanxi-empty-home-"));
@@ -64,14 +65,20 @@ test("suite-adapter: auto/on/off modes, clean empty HOME zero-error skip, and co
     );
     assert.equal(resolveActivePersona({}, undefined, { homeDir: suiteHome, env: {} }), "ogura-yui");
 
-    // In "off" mode: skips disk probes completely even when suite files exist
-    assert.equal(isAzureSuiteEnabled({ homeDir: suiteHome, mode: "off", env: {} }), false);
-    assert.equal(readAzureThemeConfig({ homeDir: suiteHome, mode: "off", env: {} }).activeId, "official-azure");
+    // In "off" mode (both explicit mode and via config.adapters.azureSuite.mode): skips disk probes completely
+    const offConfig = { adapters: { azureSuite: { mode: "off" } } };
+    assert.equal(isAzureSuiteEnabled({ homeDir: suiteHome, config: offConfig, env: {} }), false);
+    assert.equal(readSuiteJsonSafe(path.join(geminiDir, "azure-theme.json"), { config: offConfig, env: {} }), null);
+    assert.equal(readAzureThemeConfig({ homeDir: suiteHome, config: offConfig, env: {} }).activeId, "official-azure");
     assert.equal(
-      readSidebarNavConfig({ homeDir: suiteHome, mode: "off", env: {} }).plugins["lanxi-memory"].showInLeftSidebar,
+      isLeftSidebarEnabled("lanxi-memory", { homeDir: suiteHome, config: offConfig, env: {} }),
       false
     );
-    assert.equal(resolveActivePersona({}, undefined, { homeDir: suiteHome, mode: "off", env: {} }), "");
+    assert.equal(resolveActivePersona({}, undefined, { homeDir: suiteHome, config: offConfig, env: {} }), "");
+    assert.deepEqual(
+      isPersonaMemoryDisabled({}, ["ogura-yui"], undefined, { homeDir: suiteHome, config: offConfig, env: {} }),
+      { disabled: false, persona: "" }
+    );
 
     // Corrupt external JSON degrades gracefully with a single low-noise warning
     resetSuiteAdapterWarningsForTest();

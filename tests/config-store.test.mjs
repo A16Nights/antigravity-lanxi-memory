@@ -95,12 +95,20 @@ test("config-store: ENV-first key precedence, redactConfig/redactSecrets, and ad
   assert.equal(c2.llmApiKey, "sk-lanxi-global-3333");
   assert.equal(c2.llmKeySource, "env:LANXI_API_KEY");
 
-  // 3. OPENAI_API_KEY applies ONLY when baseUrl is OpenAI, not custom gateway
+  // 3. OPENAI_API_KEY applies ONLY when baseUrl is OpenAI, not custom gateway (even when embeddingApiKey is empty!)
   const c3 = resolveAiCredentials({ ...baseAi, apiKeyEnv: "" }, { OPENAI_API_KEY: "sk-openai-only-4444" });
   assert.equal(c3.llmApiKey, "sk-openai-only-4444");
   assert.equal(c3.llmKeySource, "env:OPENAI_API_KEY");
   assert.equal(c3.embeddingApiKey, "sk-disk-emb-key-8888", "OPENAI_API_KEY must not leak to non-OpenAI gateway");
   assert.equal(c3.embeddingKeySource, "config");
+
+  const c3Empty = resolveAiCredentials(
+    { ...baseAi, apiKeyEnv: "", embeddingApiKey: "" },
+    { OPENAI_API_KEY: "sk-openai-only-4444" }
+  );
+  assert.equal(c3Empty.llmApiKey, "sk-openai-only-4444");
+  assert.equal(c3Empty.embeddingApiKey, "", "empty embeddingApiKey must NOT inherit OPENAI_API_KEY for non-OpenAI gateway");
+  assert.equal(c3Empty.embeddingKeySource, "none");
 
   // 4. redactConfig exposes [ENV:...] badge and never raw secrets
   const redacted = redactConfig({ ai: baseAi }, { MY_CUSTOM_AI_KEY: "sk-custom-env-1111" });
@@ -124,9 +132,29 @@ test("config-store: ENV-first key precedence, redactConfig/redactSecrets, and ad
     const updated = store.updateSettings({ adapters: { azureSuite: { mode: "off" } }, ai: { apiKeyEnv: "LANXI_TEST_KEY" } });
     assert.equal(updated.adapters.azureSuite.mode, "off");
     assert.equal(updated.ai.apiKeyEnv, "LANXI_TEST_KEY");
-    // Invalid mode is ignored
+    // Invalid mode is ignored; unknown future adapters are preserved on reload
     const invalid = store.updateSettings({ adapters: { azureSuite: { mode: "bogus" } } });
     assert.equal(invalid.adapters.azureSuite.mode, "off");
+
+    const cfgPath = path.join(tmpDir, "config.json");
+    const rawOnDisk = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+    rawOnDisk.adapters.customPlugin = { enabled: true };
+    fs.writeFileSync(cfgPath, JSON.stringify(rawOnDisk, null, 2), "utf8");
+    const reloadedAdapters = store.loadConfig();
+    assert.deepEqual(reloadedAdapters.adapters.customPlugin, { enabled: true });
+
+    // POSIX 0644 -> 0600 self-heal on startup
+    if (process.platform !== "win32") {
+      fs.chmodSync(cfgPath, 0o644);
+      const origWarn = console.warn;
+      console.warn = () => {};
+      try {
+        new ConfigStore(tmpDir, cfgPath);
+      } finally {
+        console.warn = origWarn;
+      }
+      assert.equal(fs.statSync(cfgPath).mode & 0o777, 0o600);
+    }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
   }

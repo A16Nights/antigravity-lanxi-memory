@@ -163,3 +163,78 @@ test("store-sqlite: PRAGMA user_version in-place migration from legacy v0 schema
     fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
   }
 });
+
+test("store-sqlite: Schema v3 -> v4 in-place migration preserves REAL timestamps, adds superseded_by & mutation_journal", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lanxi-mig-v4-"));
+  const dbPath = path.join(tmpDir, "v3.sqlite");
+  let v3Db = null;
+  let store = null;
+  try {
+    v3Db = new DatabaseSync(dbPath);
+    v3Db.exec(`
+      CREATE TABLE nodes (
+        id TEXT PRIMARY KEY,
+        layer TEXT NOT NULL,
+        title TEXT NOT NULL,
+        abstract TEXT NOT NULL DEFAULT '',
+        body TEXT NOT NULL,
+        tags_json TEXT NOT NULL DEFAULT '[]',
+        aliases_json TEXT NOT NULL DEFAULT '[]',
+        importance REAL NOT NULL DEFAULT 0.5,
+        protected INTEGER NOT NULL DEFAULT 0,
+        confidence REAL NOT NULL DEFAULT 0.6,
+        lifecycle_state TEXT NOT NULL DEFAULT 'active',
+        verification_state TEXT NOT NULL DEFAULT 'unverified',
+        access_count INTEGER NOT NULL DEFAULT 0,
+        last_access REAL NOT NULL DEFAULT 0,
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL,
+        valid_from REAL,
+        valid_until REAL,
+        session_id TEXT,
+        role TEXT,
+        source TEXT,
+        file_path TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        extra_json TEXT NOT NULL DEFAULT '{}'
+      );
+      CREATE VIRTUAL TABLE nodes_fts USING fts5(id UNINDEXED, search_text);
+      INSERT INTO nodes (id, layer, title, abstract, body, created_at, updated_at, valid_from, valid_until, file_path, content_hash)
+      VALUES ('v3_node', 'knowledge', 'v3 老节点', 'v3 摘要', 'v3 正文内容', 1700000100, 1700000200, NULL, NULL, '/tmp/v3_node.md', 'hv3');
+      PRAGMA user_version = 3;
+    `);
+    v3Db.close();
+    v3Db = null;
+
+    store = new SqliteStore(dbPath);
+    assert.equal(CURRENT_SCHEMA_VERSION, 4);
+    assert.equal(store.getSchemaVersion(), 4);
+
+    // Verify REAL valid_from backfill and new superseded_by column
+    const row = store.getNodeById("v3_node");
+    assert.equal(row.valid_from, 1700000100);
+    assert.equal(typeof row.valid_from, "number");
+    assert.equal(row.valid_until, null);
+    assert.equal(row.superseded_by, null);
+
+    // Verify idx_nodes_validity and mutation_journal table exist
+    const idx = store.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_nodes_validity'")
+      .get();
+    assert.equal(idx?.name, "idx_nodes_validity");
+    const journalTbl = store.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'mutation_journal'")
+      .get();
+    assert.equal(journalTbl?.name, "mutation_journal");
+
+    // setNodeSuperseded writes superseded_by and REAL valid_until cleanly
+    store.setNodeSuperseded("v3_node", "v4_new_node", 1700000999);
+    const updated = store.getNodeById("v3_node");
+    assert.equal(updated.superseded_by, "v4_new_node");
+    assert.equal(updated.valid_until, 1700000999);
+  } finally {
+    try { v3Db?.close(); } catch {}
+    try { store?.close(); } catch {}
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
+  }
+});

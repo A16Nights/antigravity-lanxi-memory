@@ -205,14 +205,14 @@ const server = http.createServer(async (req, res) => {
 
       engine.config = engine.loadConfig();
 
-      if (await handleAzureThemeHttp(req, res)) return;
+      if (await handleAzureThemeHttp(req, res, { config: engine.config })) return;
     if (await handleAzureOnboardingHttp(req, res, "lanxi-memory", LANXI_ONBOARDING_GUIDE.version)) return;
     if (req.method === "GET" && pathname === "/api/sidebar-nav") {
         sendJson(res, 200, {
           ok: true,
           pluginId: "lanxi-memory",
-          showInLeftSidebar: isLeftSidebarEnabled("lanxi-memory"),
-          plugins: listOwnedPluginsNavState()
+          showInLeftSidebar: isLeftSidebarEnabled("lanxi-memory", { config: engine.config }),
+          plugins: listOwnedPluginsNavState({ config: engine.config })
         });
         return;
       }

@@ -96,7 +96,7 @@ function main(input) {
     const parts = [];
 
     try {
-      const personaState = isPersonaMemoryDisabled(input, cfg.memoryDisabledPersonas);
+      const personaState = isPersonaMemoryDisabled(input, cfg.memoryDisabledPersonas, undefined, { config: cfg });
       if (personaState.disabled) {
         return {};
       }
