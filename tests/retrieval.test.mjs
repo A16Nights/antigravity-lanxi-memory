@@ -21,7 +21,7 @@ function seedNode(store, { id, layer = "knowledge", title, abstract = "", body, 
     node.id, node.layer, node.title, node.abstract, node.body, node.tags_json, node.aliases_json,
     node.importance, node.protected, node.confidence, node.lifecycle_state,
     node.verification_state, node.access_count, node.last_access, node.created_at, node.updated_at,
-    node.valid_from, node.valid_until, node.session_id, node.role, node.source, node.file_path,
+    node.valid_from, node.valid_until, null, node.session_id, node.role, node.source, node.file_path,
     node.content_hash, node.extra_json
   );
   store.upsertFtsForNode(node);
@@ -130,14 +130,14 @@ test("retrieval: strictness tiers, bidirectional conflict/supersedes alerts, and
           const nid = `other_proj_${i}`;
           store.stmtUpsertNode.run(
             nid, "knowledge", `他项节点${i}`, "摘要", "无关正文", '["项目:other-proj"]', "[]",
-            0.99, 1, 0.9, "active", "verified", 5, ts, ts, ts, null, null, null,
+            0.99, 1, 0.9, "active", "verified", 5, ts, ts, ts, null, null, null, null,
             "assistant", "test", `/tmp/${nid}.md`, `h_${nid}`, JSON.stringify({ project: "other-proj" })
           );
           store.stmtUpsertEmbedding.run(nid, "mock-emb", 4, vecBuf, ts);
         }
         store.stmtUpsertNode.run(
           "target_proj_hit", "knowledge", "目标项目语义节点", "语义摘要", "完全不同的措辞", '["项目:my-proj"]', "[]",
-          0.3, 0, 0.8, "active", "verified", 0, ts - 1000, ts - 1000, ts - 1000, null, null, null,
+          0.3, 0, 0.8, "active", "verified", 0, ts - 1000, ts - 1000, ts - 1000, null, null, null, null,
           "assistant", "test", "/tmp/target_proj_hit.md", "h_tph", JSON.stringify({ project: "my-proj" })
         );
         store.stmtUpsertEmbedding.run("target_proj_hit", "mock-emb", 4, vecBuf, ts);
@@ -162,7 +162,7 @@ test("retrieval: strictness tiers, bidirectional conflict/supersedes alerts, and
           const id = `legacy_collision_${i}`;
           store.stmtUpsertNode.run(
             id, "knowledge", `历史遗留节点 ${i}`, `历史遗留摘要 ${i}`, `历史遗留正文 ${i}`, "[]", "[]",
-            0.98, 1, 0.9, "active", "verified", 0, ts, ts, ts, null, null, null,
+            0.98, 1, 0.9, "active", "verified", 0, ts, ts, ts, null, null, null, null,
             "assistant", "test", `/tmp/${id}.md`, `h_lc_${i}`, JSON.stringify({ project: "proj-legacy" })
           );
           store.stmtUpsertEmbedding.run(id, "mock-emb", 4, vecBuf, ts);
@@ -171,7 +171,7 @@ test("retrieval: strictness tiers, bidirectional conflict/supersedes alerts, and
           const id = `exact_proj_${i}`;
           store.stmtUpsertNode.run(
             id, "knowledge", `目标项目节点 ${i}`, `目标项目摘要 ${i}`, `目标项目正文 ${i}`, "[]", "[]",
-            0.25, 0, 0.8, "active", "verified", 0, ts - 5000, ts - 5000, ts - 5000, null, null, null,
+            0.25, 0, 0.8, "active", "verified", 0, ts - 5000, ts - 5000, ts - 5000, null, null, null, null,
             "assistant", "test", `/tmp/${id}.md`, `h_ep_${i}`, JSON.stringify({ project: "proj" })
           );
           store.stmtUpsertEmbedding.run(id, "mock-emb", 4, vecBuf, ts);

@@ -13,7 +13,7 @@ import {
   resetSuiteAdapterWarningsForTest,
 } from "../lib/suite-adapter.mjs";
 import { readAzureThemeConfig } from "../lib/azure-theme.mjs";
-import { readSidebarNavConfig, isLeftSidebarEnabled } from "../lib/sidebar-nav.mjs";
+import { readSidebarNavConfig, isLeftSidebarEnabled, listOwnedPluginsNavState } from "../lib/sidebar-nav.mjs";
 import { resolveActivePersona, isPersonaMemoryDisabled } from "../lib/recall-filter.mjs";
 
 test("suite-adapter: auto/on/off modes, clean empty HOME zero-error skip, and corrupt JSON isolation", () => {
@@ -74,6 +74,17 @@ test("suite-adapter: auto/on/off modes, clean empty HOME zero-error skip, and co
       isLeftSidebarEnabled("lanxi-memory", { homeDir: suiteHome, config: offConfig, env: {} }),
       false
     );
+    // Fake runtime file in azure-sidebar-runtime must not be probed in "off" mode
+    const runtimeDir = path.join(geminiDir, "azure-sidebar-runtime");
+    fs.mkdirSync(runtimeDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(runtimeDir, "lanxi-memory.json"),
+      JSON.stringify({ pluginId: "lanxi-memory", port: 9999, pid: process.pid }),
+      "utf8"
+    );
+    const offNav = listOwnedPluginsNavState({ homeDir: suiteHome, config: offConfig, env: {} });
+    const lanxiOff = offNav.find((p) => p.id === "lanxi-memory");
+    assert.equal(lanxiOff?.runtimeAlive, false, "mode='off' must not probe azure-sidebar-runtime");
     assert.equal(resolveActivePersona({}, undefined, { homeDir: suiteHome, config: offConfig, env: {} }), "");
     assert.deepEqual(
       isPersonaMemoryDisabled({}, ["ogura-yui"], undefined, { homeDir: suiteHome, config: offConfig, env: {} }),

@@ -32,7 +32,7 @@ test("graph-ops: setImportanceBatch mixed results, reflect filters unknown IDs, 
         node.id, node.layer, node.title, node.abstract, node.body, node.tags_json, node.aliases_json,
         node.importance, node.protected, node.confidence, node.lifecycle_state,
         node.verification_state, node.access_count, node.last_access, node.created_at, node.updated_at,
-        node.valid_from, node.valid_until, node.session_id, node.role, node.source, node.file_path,
+        node.valid_from, node.valid_until, null, node.session_id, node.role, node.source, node.file_path,
         node.content_hash, node.extra_json
       );
       return node;

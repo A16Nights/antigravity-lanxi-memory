@@ -3,6 +3,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { LanxiEngine } from "../lib/engine.mjs";
+import { resolveAiCredentials } from "../lib/ai-client.mjs";
 import { countPendingEpisodic } from "../lib/organizer.mjs";
 import {
   COOLDOWN_MS,
@@ -16,7 +17,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 function maybeSpawnAutoOrganize(engine, cfg) {
   try {
     if (!cfg.autoOrganize || !cfg.ai?.llmEnabled) return;
-    const hasKey = Boolean(String(cfg.ai?.llmApiKey || process.env.LANXI_LLM_API_KEY || "").trim());
+    const hasKey = Boolean(resolveAiCredentials(cfg.ai).llmApiKey);
     if (!hasKey) return;
 
     const statePath = path.join(engine.dataDir, "organize-state.json");

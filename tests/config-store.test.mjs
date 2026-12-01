@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ConfigStore, redactConfig, redactSecrets } from "../lib/config-store.mjs";
-import { resolveAiCredentials } from "../lib/ai-client.mjs";
+import { resolveAiCredentials, fetchJsonWithTimeout } from "../lib/ai-client.mjs";
 
 test("config-store: atomic save, corrupt config is never overwritten, Infinity rejected, keys masked", () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lanxi-cfg-"));
@@ -71,7 +71,7 @@ test("config-store: atomic save, corrupt config is never overwritten, Infinity r
   }
 });
 
-test("config-store: ENV-first key precedence, redactConfig/redactSecrets, and adapters.azureSuite.mode", () => {
+test("config-store: ENV-first key precedence, redactConfig/redactSecrets, and adapters.azureSuite.mode", async () => {
   const baseAi = {
     apiKeyEnv: "MY_CUSTOM_AI_KEY",
     llmBaseUrl: "https://api.openai.com/v1",
@@ -123,6 +123,28 @@ test("config-store: ENV-first key precedence, redactConfig/redactSecrets, and ad
   assert.ok(!cleanErr.includes("supersecret_token_98765"));
   assert.ok(!cleanErr.includes("abcdef123456"));
   assert.ok(cleanErr.includes("Bearer [REDACTED]"));
+
+  // 5b. fetchJsonWithTimeout scrubs echoed custom x-api-key (including Headers instance) & err.cause
+  await assert.rejects(
+    () =>
+      fetchJsonWithTimeout(
+        "http://127.0.0.1:1/mock",
+        { headers: new Headers({ "x-api-key": "custom-gw-token-xyz987" }) },
+        1000,
+        {
+          maxRetries: 0,
+          fetchImpl: async () => ({
+            ok: false,
+            status: 401,
+            text: async () => JSON.stringify({ error: { message: "Invalid key custom-gw-token-xyz987" } }),
+          }),
+        }
+      ),
+    (err) => {
+      assert.ok(!String(err.message).includes("custom-gw-token-xyz987"), "custom x-api-key must be redacted");
+      return true;
+    }
+  );
 
   // 6. adapters.azureSuite.mode defaults to 'auto' and validates updates
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lanxi-cfg-mode-"));

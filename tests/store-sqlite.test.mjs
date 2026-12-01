@@ -18,7 +18,7 @@ test("store-sqlite: transaction rollback, turn/ingest idempotency, and cascade d
       store.runInImmediateTransaction(() => {
         store.stmtUpsertNode.run(
           "tx_fail", "knowledge", "T", "Abs", "B", "[]", "[]", 0.5, 0, 0.7,
-          "active", "unverified", 0, 100, 100, 100, null, null, null,
+          "active", "unverified", 0, 100, 100, 100, null, null, null, null,
           "assistant", "test", "/tmp/tx.md", "hash1", "{}"
         );
         throw new Error("BOOM_TX");
@@ -55,7 +55,7 @@ test("store-sqlite: transaction rollback, turn/ingest idempotency, and cascade d
       node.id, node.layer, node.title, node.abstract, node.body, node.tags_json, node.aliases_json,
       node.importance, node.protected, node.confidence, node.lifecycle_state,
       node.verification_state, node.access_count, node.last_access, node.created_at, node.updated_at,
-      node.valid_from, node.valid_until, node.session_id, node.role, node.source, node.file_path,
+      node.valid_from, node.valid_until, null, node.session_id, node.role, node.source, node.file_path,
       node.content_hash, node.extra_json
     );
     store.upsertFtsForNode(node);
@@ -145,11 +145,12 @@ test("store-sqlite: PRAGMA user_version in-place migration from legacy v0 schema
     assert.throws(() => store.runInImmediateTransaction(() => {}), /newer than supported/);
     // Direct non-transactional writes must also be blocked (both via assertWritable and SQLite query_only)
     assert.throws(() => store.deleteNodeRecords("legacy_1"), /newer than supported/);
+    assert.throws(() => store.setNodeSuperseded("legacy_1", "new_id"), /newer than supported/);
     assert.throws(
       () =>
         store.stmtUpsertNode.run(
           "rogue_node", "knowledge", "Rogue", "Rogue", "Rogue body", "[]", "[]",
-          0.5, 0, 0.8, "active", "unverified", 0, 100, 100, 100, null, null, null,
+          0.5, 0, 0.8, "active", "unverified", 0, 100, 100, 100, null, null, null, null,
           "user", "test", "/tmp/rogue.md", "hr", "{}"
         ),
       /readonly/i
@@ -227,11 +228,21 @@ test("store-sqlite: Schema v3 -> v4 in-place migration preserves REAL timestamps
       .get();
     assert.equal(journalTbl?.name, "mutation_journal");
 
-    // setNodeSuperseded writes superseded_by and REAL valid_until cleanly
+    // setNodeSuperseded writes superseded_by and REAL valid_until cleanly, and clearing resets valid_until to null
     store.setNodeSuperseded("v3_node", "v4_new_node", 1700000999);
     const updated = store.getNodeById("v3_node");
     assert.equal(updated.superseded_by, "v4_new_node");
     assert.equal(updated.valid_until, 1700000999);
+
+    store.setNodeSuperseded("v3_node", null);
+    const cleared = store.getNodeById("v3_node");
+    assert.equal(cleared.superseded_by, null);
+    assert.equal(cleared.valid_until, null);
+
+    const idxCreated = store.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_journal_created'")
+      .get();
+    assert.equal(idxCreated?.name, "idx_journal_created");
   } finally {
     try { v3Db?.close(); } catch {}
     try { store?.close(); } catch {}
