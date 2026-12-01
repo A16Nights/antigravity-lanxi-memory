@@ -28,6 +28,10 @@
 
 **Lanxi Memory** is a local-first long-term memory and cognitive graph plugin for **Google Antigravity**. It blends a human-readable 5-layer Markdown vault with power-law / exponential tidal forgetting curves: core anchors and long-term goals never decay, episodic events ebb naturally unless reinforced by recall, and every archive keeps full Markdown files—**never silently deleting memories**.
 
+> [!NOTE]
+> **Before You Start (Configuration & Autonomous Maintenance)**
+> Lanxi Memory is not a zero-configuration, hands-off plugin—you may want to tailor a few settings to your workflow (such as recall strictness `strict / balanced / loose`). While we have worked hard to minimize onboarding friction without sacrificing depth or customizability, **fully autonomous background memory management** requires enabling **Optional AI Enhancement** with an external OpenAI-compatible model and turning on auto-organize / auto-knowledge-audit toggles. Because Antigravity does not expose its internal models to standalone plugin background processes, internal models cannot run autonomous background maintenance; however, you can still manually ask Antigravity's internal model inside your chat to organize memories for you (the audit modal includes a one-click copy button to hand off offline-clustered groups to your active conversation).
+
 <table>
 <tr>
 <td width="50%" valign="top">
