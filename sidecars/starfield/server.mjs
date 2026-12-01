@@ -360,13 +360,22 @@ const server = http.createServer(async (req, res) => {
 
       if (req.method === "GET" && pathname === "/api/journal/batches") {
         const limit = parseInt(url.searchParams.get("limit") || "20", 10);
-        sendJson(res, 200, { ok: true, items: engine.listJournalBatches(limit) });
+        sendJson(res, 200, { ok: true, items: engine.listJournalBatches({ limit, onlyUnrolled: true }) });
         return;
       }
 
       if (req.method === "POST" && pathname === "/api/journal/rollback") {
         const body = await readBody(req);
-        sendJson(res, 200, engine.rollbackBatch(body.batchId));
+        try {
+          sendJson(res, 200, engine.rollbackBatch(body.batchId));
+        } catch (rbErr) {
+          const status = rbErr?.statusCode || 400;
+          sendJson(res, status, {
+            ok: false,
+            error: rbErr?.message || String(rbErr),
+            ...(rbErr?.alreadyRolledBack ? { alreadyRolledBack: true, batchId: body.batchId } : {}),
+          });
+        }
         return;
       }
 
@@ -380,6 +389,81 @@ const server = http.createServer(async (req, res) => {
             reason: body.reason || "",
           })
         );
+        return;
+      }
+
+      // === Starfield 2.0 Governance HTTP Contract (/api/governance/*) ===
+      if (req.method === "GET" && pathname === "/api/governance/conflicts") {
+        const limit = parseInt(url.searchParams.get("limit") || "20", 10);
+        const offset = parseInt(url.searchParams.get("offset") || "0", 10);
+        sendJson(res, 200, { ok: true, ...engine.listPendingConflicts({ limit, offset }) });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/governance/conflicts/resolve") {
+        const body = await readBody(req);
+        const result = engine.resolveConflict(body.keepId, body.targetId, {
+          action: body.action || "supersede",
+          reason: body.reason || "",
+        });
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/governance/journal") {
+        const limit = parseInt(url.searchParams.get("limit") || "20", 10);
+        const offset = parseInt(url.searchParams.get("offset") || "0", 10);
+        const action = url.searchParams.get("action") || null;
+        const onlyUnrolled = url.searchParams.get("onlyUnrolled") === "1" || url.searchParams.get("onlyUnrolled") === "true";
+        const items = engine.listJournalBatches({ limit, offset, action, onlyUnrolled, includePreview: true });
+        const total = engine.countJournalBatches({ action, onlyUnrolled });
+        sendJson(res, 200, { ok: true, total, limit, offset, items });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/governance/rollback") {
+        const body = await readBody(req);
+        try {
+          const result = engine.rollbackBatch(body.batchId);
+          sendJson(res, 200, { ok: true, ...result });
+        } catch (rbErr) {
+          const status = rbErr?.statusCode || 400;
+          sendJson(res, status, {
+            ok: false,
+            error: rbErr?.message || String(rbErr),
+            ...(rbErr?.alreadyRolledBack ? { alreadyRolledBack: true, batchId: body.batchId } : {}),
+          });
+        }
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/governance/recall-debug") {
+        const body = await readBody(req);
+        const query = String(body.query || "").trim();
+        const limit = Math.max(1, Math.min(30, Number(body.limit) || 10));
+        const includeHistorical = Boolean(body.includeHistorical || body.includeSuperseded);
+        const asOf = typeof body.asOf === "number" && Number.isFinite(body.asOf) ? body.asOf : null;
+        const layers = Array.isArray(body.layers) && body.layers.length > 0 ? body.layers : null;
+        const project = typeof body.project === "string" && body.project.trim() ? body.project.trim() : null;
+        const items = await engine.recallHybrid({
+          query,
+          layers,
+          project,
+          limit,
+          includeHistorical,
+          asOf,
+          touch: false,
+          detailLevel: "l1",
+          debug: true,
+        });
+        sendJson(res, 200, {
+          ok: true,
+          query,
+          asOf,
+          includeHistorical,
+          vectorBackend: engine.getVectorBackendStatus(),
+          items,
+        });
         return;
       }
 

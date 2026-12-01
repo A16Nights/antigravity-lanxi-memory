@@ -1,0 +1,253 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { LanxiEngine } from "../lib/engine.mjs";
+import { applyKnowledgeAuditDecision } from "../lib/organizer.mjs";
+import { createVectorBackend } from "../lib/vector-backend.mjs";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+async function startSidecar(dataDir) {
+  const token = "gov-e2e-token-11223344";
+  const child = spawn(process.execPath, [path.join(REPO_ROOT, "sidecars", "starfield", "server.mjs")], {
+    env: {
+      ...process.env,
+      LANXI_DATA_DIR: dataDir,
+      LANXI_SIDECAR_PORT: "0",
+      ANTIGRAVITY_SIDECAR_UI_TOKEN: token,
+      LANXI_AZURE_SUITE: "off",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  const port = await new Promise((resolve, reject) => {
+    let stdout = "";
+    let stderr = "";
+    const timer = setTimeout(() => reject(new Error(`sidecar startup timeout: ${stderr}`)), 8000);
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk.toString("utf8");
+      const m = /http:\/\/127\.0\.0\.1:(\d+)/.exec(stdout);
+      if (m) {
+        clearTimeout(timer);
+        resolve(Number(m[1]));
+      }
+    });
+    child.stderr.on("data", (d) => { stderr += d.toString("utf8"); });
+    child.on("exit", (code) => {
+      clearTimeout(timer);
+      reject(new Error(`sidecar exited early (${code}): ${stderr}`));
+    });
+  });
+
+  return { child, port, token, baseUrl: `http://127.0.0.1:${port}` };
+}
+
+test("v2.1.0 Commit 1: 3 backend P2s closed (sqlite-vec degraded status, merge rollback, symmetrical conflict rollback)", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lanxi-v21-p2-"));
+  let engine = null;
+  try {
+    engine = new LanxiEngine(tmpDir);
+
+    // P2 #1: sqlite-vec with extensionPath (or loader without searchCandidates) must honestly report degraded=true
+    const fakeStore = {
+      db: { loadExtension: () => {} },
+      assertWritable: () => {},
+    };
+    const pathBackend = createVectorBackend({
+      sqliteStore: fakeStore,
+      backend: "sqlite-vec",
+      extensionPath: "/fake/vec0.so",
+    });
+    assert.equal(pathBackend.getStatus().backend, "js-rerank");
+    assert.equal(pathBackend.getStatus().degraded, true);
+    assert.ok(pathBackend.getStatus().degradedReason);
+
+    const noHandlerBackend = createVectorBackend({
+      sqliteStore: engine.sqliteStore,
+      backend: "sqlite-vec",
+      extensionLoader: () => ({ ok: true }),
+    });
+    assert.equal(noHandlerBackend.getStatus().backend, "js-rerank");
+    assert.equal(noHandlerBackend.getStatus().degraded, true);
+
+    // P2 #2: merge decision records unified journal snapshot and rollbackBatch restores keepNode + merged sources
+    engine.writeMemory({
+      id: "m_keep",
+      layer: "knowledge",
+      title: "缓存规范原始版",
+      content: "原始缓存规范正文。",
+      importance: 0.7,
+      detectConflicts: false,
+    });
+    engine.writeMemory({
+      id: "m_dup",
+      layer: "knowledge",
+      title: "缓存规范碎片补充",
+      content: "碎片补充正文。",
+      importance: 0.5,
+      detectConflicts: false,
+    });
+
+    const mergeRes = applyKnowledgeAuditDecision(engine, {
+      status: "merge",
+      keepId: "m_keep",
+      archiveIds: ["m_dup"],
+      mergedTitle: "缓存规范合并版",
+      mergedSummary: "合并后的完整缓存规范正文。",
+      reason: "dedup",
+    });
+    assert.equal(mergeRes.applied, true);
+    assert.ok(mergeRes.journalBatchId, "merge must return journalBatchId");
+    assert.equal(engine.sqliteStore.getNodeById("m_keep").title, "缓存规范合并版");
+    assert.equal(engine.sqliteStore.getNodeById("m_dup").lifecycle_state, "archived");
+
+    const rbMerge = engine.rollbackBatch(mergeRes.journalBatchId);
+    assert.equal(rbMerge.rolledBack, true);
+    assert.equal(engine.sqliteStore.getNodeById("m_keep").title, "缓存规范原始版");
+    assert.equal(engine.sqliteStore.getNodeById("m_dup").lifecycle_state, "active");
+    const mergedEdges = engine.db.prepare("SELECT COUNT(*) AS c FROM edges WHERE relation = 'merged_from'").get().c;
+    assert.equal(mergedEdges, 0, "merged_from edges must be cleaned on merge rollback");
+
+    // P2 #3: resolveConflict('supersede') rollback restores BOTH keepRow (pending_conflict + contradicts edges) and targetRow
+    engine.writeMemory({
+      id: "sym_a",
+      layer: "structural",
+      title: "日志格式规范 A",
+      content: "生产环境日志必须默认开启 JSON 结构化输出。",
+      importance: 0.85,
+      detectConflicts: false,
+    });
+    engine.writeMemory({
+      id: "sym_b",
+      layer: "structural",
+      title: "日志格式规范 B",
+      content: "生产环境日志严禁开启 JSON 结构化输出。",
+      importance: 0.85,
+      detectConflicts: true,
+    });
+    assert.equal(engine.listPendingConflicts().total, 1);
+
+    const resConf = engine.resolveConflict("sym_a", "sym_b", { action: "supersede", reason: "pick_a" });
+    assert.equal(resConf.resolved, true);
+    assert.equal(engine.listPendingConflicts().total, 0);
+    assert.equal(JSON.parse(engine.sqliteStore.getNodeById("sym_a").extra_json).pending_conflict, undefined);
+
+    const rbConf = engine.rollbackBatch(resConf.journalBatchId);
+    assert.equal(rbConf.rolledBack, true);
+    assert.equal(engine.listPendingConflicts().total, 1, "conflict pair must be fully restored after rollback");
+    assert.equal(JSON.parse(engine.sqliteStore.getNodeById("sym_a").extra_json).pending_conflict, true);
+    assert.equal(JSON.parse(engine.sqliteStore.getNodeById("sym_b").extra_json).pending_conflict, true);
+    assert.equal(engine.sqliteStore.getNodeById("sym_b").superseded_by, null);
+  } finally {
+    try { engine?.close(); } catch {}
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
+  }
+});
+
+test("v2.1.0 Commit 1: /api/governance/* HTTP contract (conflicts pagination, 409 rollback idempotency, touch=false recall-debug)", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lanxi-gov-http-"));
+  let engine = null;
+  let srv = null;
+  try {
+    engine = new LanxiEngine(tmpDir);
+    const t1 = 1700500000;
+    engine.writeMemory({
+      id: "gov_a",
+      layer: "structural",
+      title: "治理接口测试规范 A",
+      content: "治理接口必须默认开启严格鉴权校验。",
+      importance: 0.85,
+      created_at: t1,
+      valid_from: t1,
+      detectConflicts: false,
+    });
+    engine.writeMemory({
+      id: "gov_b",
+      layer: "structural",
+      title: "治理接口测试规范 B",
+      content: "治理接口严禁开启严格鉴权校验。",
+      importance: 0.85,
+      detectConflicts: true,
+    });
+    engine.close();
+    engine = null;
+
+    srv = await startSidecar(tmpDir);
+    const authHdr = { "x-sidecar-token": srv.token };
+    const postHdr = { ...authHdr, "Content-Type": "application/json", Origin: srv.baseUrl };
+
+    // 1. GET /api/governance/conflicts
+    const rConf = await fetch(`${srv.baseUrl}/api/governance/conflicts?limit=10&offset=0`, { headers: authHdr });
+    assert.equal(rConf.status, 200);
+    const confData = await rConf.json();
+    assert.equal(confData.ok, true);
+    assert.equal(confData.total, 1);
+    assert.equal(confData.items.length, 1);
+
+    // 2. POST /api/governance/recall-debug (read-only: touch=false, access_count unchanged)
+    const rDbg1 = await fetch(`${srv.baseUrl}/api/governance/recall-debug`, {
+      method: "POST",
+      headers: postHdr,
+      body: JSON.stringify({ query: "治理接口 严格鉴权", limit: 5, includeHistorical: true }),
+    });
+    assert.equal(rDbg1.status, 200);
+    const dbg1 = await rDbg1.json();
+    assert.equal(dbg1.ok, true);
+    assert.ok(dbg1.vectorBackend && dbg1.vectorBackend.backend);
+    assert.ok(dbg1.items.length >= 1 && dbg1.items[0].rrfDebug);
+    const accessBefore = dbg1.items[0].access_count;
+
+    const rDbg2 = await fetch(`${srv.baseUrl}/api/governance/recall-debug`, {
+      method: "POST",
+      headers: postHdr,
+      body: JSON.stringify({ query: "治理接口 严格鉴权", limit: 5, asOf: t1 + 5 }),
+    });
+    assert.equal(rDbg2.status, 200);
+    const dbg2 = await rDbg2.json();
+    assert.equal(dbg2.items[0].access_count, accessBefore, "recall-debug must never mutate access_count");
+
+    // 3. POST /api/governance/conflicts/resolve -> GET /api/governance/journal -> POST /api/governance/rollback (200 then 409)
+    const rRes = await fetch(`${srv.baseUrl}/api/governance/conflicts/resolve`, {
+      method: "POST",
+      headers: postHdr,
+      body: JSON.stringify({ keepId: "gov_a", targetId: "gov_b", action: "supersede", reason: "http_test" }),
+    });
+    assert.equal(rRes.status, 200);
+    const resolved = await rRes.json();
+    assert.ok(resolved.journalBatchId);
+
+    const rJournal = await fetch(`${srv.baseUrl}/api/governance/journal?limit=10&offset=0`, { headers: authHdr });
+    assert.equal(rJournal.status, 200);
+    const journalData = await rJournal.json();
+    assert.ok(journalData.items.some((b) => b.batchId === resolved.journalBatchId && b.rolledBack === false && Array.isArray(b.snapshots)));
+
+    const rRb1 = await fetch(`${srv.baseUrl}/api/governance/rollback`, {
+      method: "POST",
+      headers: postHdr,
+      body: JSON.stringify({ batchId: resolved.journalBatchId }),
+    });
+    assert.equal(rRb1.status, 200);
+    assert.equal((await rRb1.json()).rolledBack, true);
+
+    // Repeating rollback on the same batchId must return 409 alreadyRolledBack
+    const rRb2 = await fetch(`${srv.baseUrl}/api/governance/rollback`, {
+      method: "POST",
+      headers: postHdr,
+      body: JSON.stringify({ batchId: resolved.journalBatchId }),
+    });
+    assert.equal(rRb2.status, 409);
+    const rb2Body = await rRb2.json();
+    assert.equal(rb2Body.alreadyRolledBack, true);
+  } finally {
+    if (srv?.child) {
+      srv.child.kill();
+      await new Promise((r) => srv.child.once("exit", r));
+    }
+    try { engine?.close(); } catch {}
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
+  }
+});

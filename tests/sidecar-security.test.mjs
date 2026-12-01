@@ -141,7 +141,7 @@ test("sidecar-security: enforces Bearer auth, rejects ?token= & cross-origin CSR
     assert.equal(rRollback.status, 200);
     const rb = await rRollback.json();
     assert.equal(rb.rolledBack, true);
-    assert.deepEqual(rb.restoredIds, ["sec_n2"]);
+    assert.deepEqual([...rb.restoredIds].sort(), ["sec_n1", "sec_n2"]);
   } finally {
     if (srv?.child) {
       srv.child.kill();

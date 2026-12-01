@@ -25,7 +25,12 @@ test("vector-backend: default js-rerank works with zero deps; sqlite-vec opt-in 
 
     // 1. Default zero-dependency js-rerank backend
     const jsBackend = createVectorBackend({ sqliteStore: store, backend: "js-rerank" });
-    assert.deepEqual(jsBackend.getStatus(), { backend: "js-rerank", degraded: false, fallbackReason: null });
+    assert.deepEqual(jsBackend.getStatus(), {
+      backend: "js-rerank",
+      degraded: false,
+      fallbackReason: null,
+      degradedReason: null,
+    });
     jsBackend.upsertVector("v_n1", "mock-emb", new Float32Array([1, 0, 0, 0]), ts);
     jsBackend.upsertVector("v_n2", "mock-emb", new Float32Array([0, 1, 0, 0]), ts);
 
@@ -66,7 +71,12 @@ test("vector-backend: default js-rerank works with zero deps; sqlite-vec opt-in 
         },
       }),
     });
-    assert.deepEqual(mockVecBackend.getStatus(), { backend: "sqlite-vec", degraded: false, fallbackReason: null });
+    assert.deepEqual(mockVecBackend.getStatus(), {
+      backend: "sqlite-vec",
+      degraded: false,
+      fallbackReason: null,
+      degradedReason: null,
+    });
     const annHits = mockVecBackend.searchCandidates(new Float32Array([1, 0, 0, 0]), {
       model: "mock-emb",
       candidateIds: ["v_n1", "v_n2"],
