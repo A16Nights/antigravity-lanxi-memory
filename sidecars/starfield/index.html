@@ -702,6 +702,7 @@
       </div>
 
       <div class="row">
+        <button id="refresh-all-btn" class="sm" onclick="refreshAllFromTopbar(this)" title="刷新星海图谱、记忆流、待维护与治理角标">↻ 刷新</button>
         <button id="theme-btn" class="sm" onclick="toggleTheme()">🌙 深海</button>
         <button class="sm" onclick="copyWebUrl()" title="复制浏览器全屏访问地址">全屏地址</button>
         <button class="primary sm" onclick="openWriteModal()">+ 刻录</button>
@@ -1456,6 +1457,29 @@
       if (v === "stream") loadStream();
       if (v === "anchors") loadAnchors();
       if (v === "maintain") loadMaintain();
+    }
+
+    async function refreshAllFromTopbar(btn) {
+      if (btn && btn.disabled) return;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "↻ 刷新中...";
+      }
+      try {
+        await Promise.all([
+          refreshAll(),
+          window.__lanxiGovernanceConflicts?.refreshConflicts?.(),
+          window.__lanxiGovernanceJournal?.refreshJournal?.(),
+        ]);
+        toast("已刷新潮汐星海与治理状态");
+      } catch (err) {
+        toast("刷新失败：" + (err?.message || err));
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "↻ 刷新";
+        }
+      }
     }
 
     async function refreshAll() {
