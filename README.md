@@ -97,7 +97,8 @@
   - **可回滚事务日志与冲突裁决**：破坏性操作（`archive` / `supersede` / `delete`）自动记写前快照，MCP 新增 `cg_rollback` 与 `cg_resolve_conflict`（Starfield 2.0 可视化治理工作台规划于 `v2.1.0`）。
   - **零强依赖 `VectorBackend`**：默认零依赖 `js-rerank`（Top-200 候选池余弦重排 + 空向量库预检零无效请求），支持显式配置 `vectorBackend: "sqlite-vec"` 动态加载，缺失或异常时无感降级回 `js-rerank`。
   - **苍蓝套件可选适配器（`adapters.azureSuite.mode`）**：支持 `"auto" | "on" | "off"`（默认 `"auto"`，环境变量 `LANXI_AZURE_SUITE` 可覆盖），空 `HOME` 独立用户零报错静默跳过，套件老用户无感联动。
-- **v1.6 → v2.0 升级指引**：直接覆盖升级即可，首次启动会在单个事务内自动完成 Schema v3 → v4 原地迁移并保留全部 Markdown 真源；若此前在 `config.json` 中存有明文 Key 且同时设置了环境变量，升级后环境变量将优先生效。
+- **核心检索与 AI 增强底座（持续保留）**：内置零依赖 CJK + 代码标识符分词（Node 22 原生 `Intl.Segmenter("zh")` + 2-gram）、四路 RRF 融合、L0/L1/L2 渐进加载与 KV-Safe 确定性注入；接入 OpenAI 兼容接口后可选解锁候选集向量语义重排与 AI 情景智能凝结（`episodic` → `knowledge`）。
+- **v1.6 → v2.0 升级指引**：直接覆盖升级即可，首次启动会在单个事务内自动完成 Schema v3 → v4 原地迁移并保留全部 Markdown 真源（建议升级前先备份 `~/.gemini/lanxi-memory/index.sqlite`）；注意 **Sidecar API 已移除 `?token=` URL 鉴权**，外部脚本直调需改用 `x-sidecar-token` / `x-codeium-sidecar-token` 请求头且写操作校验同源 `Origin`；若同时配置了环境变量与磁盘 Key，环境变量将优先生效。
 
 ### 6. 外部知识目录增量同步、项目活地图、溯源回滚、断点防重与跨工具 MCP 共享
 - **📚 外部知识目录增量同步 FTS5**：支持在维护台绑定本地经验文档或笔记目录（只读），按文件修改时间与哈希自动增量切块同步进 FTS5 索引，绝不修改原文件；对话召回时自动匹配外部知识切片。

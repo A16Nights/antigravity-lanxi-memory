@@ -166,6 +166,12 @@ test("journal: deleteMemory rollback restores FTS5 recall, 3-way conflict keeps 
       .trim()
       .split(/\r?\n/)
       .map((l) => JSON.parse(l));
+    const initResp = responses.find((r) => r.id === 1);
+    const pkgVer = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")).version;
+    const pluginVer = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "plugin.json"), "utf8")).version;
+    assert.equal(initResp?.result?.serverInfo?.version, pkgVer, "mcp-server version must match package.json");
+    assert.equal(pluginVer, pkgVer, "plugin.json version must match package.json");
+
     const listResp = responses.find((r) => r.id === 2);
     const tools = listResp?.result?.tools || [];
     const recallTool = tools.find((t) => t.name === "cg_recall");
