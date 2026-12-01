@@ -473,7 +473,7 @@ const server = http.createServer(async (req, res) => {
         const onlyUnrolled = url.searchParams.get("onlyUnrolled") === "1" || url.searchParams.get("onlyUnrolled") === "true";
         const items = engine.listJournalBatches({ limit, offset, action, onlyUnrolled, includePreview: true });
         const total = engine.countJournalBatches({ action, onlyUnrolled });
-        const unrolledTotal = engine.countJournalBatches({ onlyUnrolled: true });
+        const unrolledTotal = (!action && onlyUnrolled) ? total : engine.countJournalBatches({ onlyUnrolled: true });
         sendJson(res, 200, { ok: true, total, unrolledTotal, limit, offset, items });
         return;
       }

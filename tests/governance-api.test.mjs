@@ -260,6 +260,45 @@ test("v2.1.0 Commit 1: /api/governance/* HTTP contract (conflicts pagination, 40
     const resolved = await rRes.json();
     assert.ok(resolved.journalBatchId);
 
+    // 3b. Verify recall-debug hides superseded gov_b when includeHistorical=false, surfaces ghost when includeHistorical=true, and preserves access_count
+    const rDbgNoHist = await fetch(`${srv.baseUrl}/api/governance/recall-debug`, {
+      method: "POST",
+      headers: postHdr,
+      body: JSON.stringify({ query: "治理接口 严格鉴权", limit: 10, includeHistorical: false }),
+    });
+    assert.equal(rDbgNoHist.status, 200);
+    const dbgNoHist = await rDbgNoHist.json();
+    assert.equal(dbgNoHist.items.some((x) => x.id === "gov_b"), false, "superseded node must be hidden when includeHistorical=false");
+
+    const rDbgHist = await fetch(`${srv.baseUrl}/api/governance/recall-debug`, {
+      method: "POST",
+      headers: postHdr,
+      body: JSON.stringify({ query: "治理接口 严格鉴权", limit: 10, includeHistorical: true }),
+    });
+    assert.equal(rDbgHist.status, 200);
+    const dbgHist = await rDbgHist.json();
+    const ghostB = dbgHist.items.find((x) => x.id === "gov_b");
+    assert.ok(ghostB && ghostB.superseded_by === "gov_a", "includeHistorical=true must surface superseded ghost node");
+    const ghostAccessBefore = ghostB.access_count;
+
+    const rDbgBlank = await fetch(`${srv.baseUrl}/api/governance/recall-debug`, {
+      method: "POST",
+      headers: postHdr,
+      body: JSON.stringify({ query: "   ", limit: 5 }),
+    });
+    assert.equal(rDbgBlank.status, 200);
+    const dbgBlank = await rDbgBlank.json();
+    assert.equal(dbgBlank.ok, true);
+    assert.ok(Array.isArray(dbgBlank.items));
+
+    const rDbgHist2 = await fetch(`${srv.baseUrl}/api/governance/recall-debug`, {
+      method: "POST",
+      headers: postHdr,
+      body: JSON.stringify({ query: "治理接口 严格鉴权", limit: 10, includeHistorical: true }),
+    });
+    const ghostBAfter = (await rDbgHist2.json()).items.find((x) => x.id === "gov_b");
+    assert.equal(ghostBAfter.access_count, ghostAccessBefore, "recall-debug must never mutate access_count on historical nodes");
+
     const rJournal = await fetch(`${srv.baseUrl}/api/governance/journal?limit=10&offset=0`, { headers: authHdr });
     assert.equal(rJournal.status, 200);
     const journalData = await rJournal.json();
@@ -412,6 +451,10 @@ test("v2.1.0 fix(governance): journal pagination exceeds 100 batches without tru
       const jsSource = await rJs.text();
       assert.equal(/\b(innerHTML|outerHTML|insertAdjacentHTML)\b/.test(jsSource), false, `${modFile} must never use unsafe HTML sinks`);
       assert.ok(/\b(loadSeq|searchSeq)\b/.test(jsSource), `${modFile} must include monotonic async race guard`);
+      if (modFile === "governance-inspector.mjs") {
+        assert.ok(jsSource.includes("Boolean(focusStarNode?.("), "inspector must check focusStarNode boolean return value");
+        assert.ok(jsSource.includes("!state.error && !state.loading"), "inspector status bar must suppress stale timing on error/loading");
+      }
     }
 
     const rTrav1 = await fetch(`${srv.baseUrl}/assets/..%2Fserver.mjs`);

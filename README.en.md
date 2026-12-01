@@ -83,6 +83,10 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 - **Balanced Two-Row Header**: Clean title, status badges, and Azure Suite toolbar on row 1; 5 centered workspace tabs on row 2.
 - **🌌 Tidal Starfield**: Interactive concentric orbital Canvas graph with drag-pan, wheel-zoom, hover edge highlights, and visual linking.
 - **📜 Memory Stream, 🎯 Anchors & Goals, ⚙ Tidal Maintenance**: Filter by layer/project/retention, promote or condense candidates, batch-confirm importance (`set_importance`), and import external Markdown / Obsidian vaults read-only.
+- **🛡️ Starfield 2.0 Visual Governance Workbench (v2.1.0, Zero-Dep Native ESM)**:
+  - **⚖ Bidirectional Conflict Resolution Workbench**: Topbar conflict badge linked with pulsing rose `contradicts` edges on the Starfield canvas; side-by-side safe plain-text comparison of body, tags, temporal bounds, and multi-conflict counts, with one-click Keep Left / Keep Right (`supersede`), Dismiss (`dismiss`), and a 9-second Quick-Undo toast.
+  - **🕒 Batch Transaction Journal Time-Machine**: Inspects `archive / supersede / merge / delete` batches with action filters, global unrolled counter, expandable pre-mutation snapshot previews, inline 6-second double-confirm rollback, and idempotent `409` handling.
+  - **🔬 4-Way RRF Recall Inspector & `asOf` Bitemporal Slicer**: Read-only (`touch: false`) debugger displaying stacked 4-channel RRF bars (Lexical BM25 / Graph 1-Hop / Recency / Vector), per-channel ranks, `sqlite-vec` degradation status, `asOf` time-travel slicing, ghosted historical/superseded nodes, and one-click Starfield node focusing.
 
 ### 5. Optional AI Semantic Enhancement (Off by Default)
 - Runs 100% locally offline without any API key.
@@ -90,7 +94,7 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 - **v2.0.0 Bitemporal Evolution, Rollback Journal & Pluggable VectorBackend**:
   - **Zero-Data-Loss Schema v4 Migration**: Preserves numeric Unix-second `REAL` timestamps while adding `superseded_by` and `mutation_journal`; older versions opening a v4 DB automatically drop into `PRAGMA query_only = ON` read-only protection.
   - **Bitemporal Conflict Evolution**: Zero-LLM candidate screening classifies `supersedes`, `contradicts`, and `refines`; superseded facts drop out of default recall while `cg_recall` supports `includeHistorical` and `asOf` time-travel queries plus structured `rrfDebug` diagnostics.
-  - **Transactional Rollback & Conflict Resolution**: Destructive operations (`archive`, `supersede`, `delete`) record pre-mutation snapshots; MCP adds `cg_rollback` and `cg_resolve_conflict` (Starfield 2.0 visual governance UI is slated for `v2.1.0`).
+  - **Transactional Rollback & Conflict Resolution**: Destructive operations (`archive`, `supersede`, `delete`, `merge`) record pre-mutation snapshots; MCP provides `cg_rollback` and `cg_resolve_conflict`, paired with the Starfield 2.0 visual governance workbench in `v2.1.0`.
   - **Zero-Dependency `VectorBackend`**: Defaults to zero-dep `js-rerank` (Top-200 candidate pool + `hasVectors()` cold-start pre-check); supports explicit opt-in `vectorBackend: "sqlite-vec"` with automatic degradation back to `js-rerank`.
   - **Pluggable Azure Suite Adapter (`adapters.azureSuite.mode`)**: Supports `"auto" | "on" | "off"` (default `"auto"`, overridable via `LANXI_AZURE_SUITE`) for clean zero-error standalone startup on empty `HOME` and seamless suite integration when present.
 - **Core Retrieval & Optional AI Boost**: Built-in zero-dep CJK + code-identifier tokenizer (`Intl.Segmenter("zh")` + 2-gram), 4-channel RRF fusion, L0/L1/L2 progressive disclosure, and KV-Safe deterministic injection; connect any OpenAI-compatible endpoint for candidate-set vector reranking and AI episodic distillation (`episodic` → `knowledge`).

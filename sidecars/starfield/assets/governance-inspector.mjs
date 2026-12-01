@@ -31,10 +31,30 @@ function computeChannelShares(rrfDebug) {
   const sum = cLex + cGraph + cRec + cVec || 1;
 
   return {
-    lexical: { contrib: cLex, pct: (cLex / sum) * 100, rank: ch.lexical?.rank ?? null, detail: `BM25 ${Number(ch.lexical?.rawScore ?? 0).toFixed(2)}` },
-    graph: { contrib: cGraph, pct: (cGraph / sum) * 100, rank: ch.graph?.rank ?? null, detail: `边权 ${Number(ch.graph?.edgeScore ?? 0).toFixed(2)}` },
-    recency: { contrib: cRec, pct: (cRec / sum) * 100, rank: ch.recency?.rank ?? null, detail: `保持 ${Math.round(Number(ch.recency?.retention ?? 0) * 100)}%` },
-    vector: { contrib: cVec, pct: (cVec / sum) * 100, rank: ch.vector?.rank ?? null, detail: vecUsed ? `余弦 ${Number(ch.vector?.similarity ?? 0).toFixed(3)}` : "未启用" },
+    lexical: {
+      contrib: cLex,
+      pct: (cLex / sum) * 100,
+      rank: ch.lexical?.rank ?? null,
+      detail: ch.lexical?.rank != null ? `BM25 ${Number(ch.lexical?.rawScore ?? 0).toFixed(2)}` : "未入 Top-K",
+    },
+    graph: {
+      contrib: cGraph,
+      pct: (cGraph / sum) * 100,
+      rank: ch.graph?.rank ?? null,
+      detail: ch.graph?.rank != null ? `边权 ${Number(ch.graph?.edgeScore ?? 0).toFixed(2)}` : "未入 Top-K",
+    },
+    recency: {
+      contrib: cRec,
+      pct: (cRec / sum) * 100,
+      rank: ch.recency?.rank ?? null,
+      detail: ch.recency?.rank != null ? `保持 ${Math.round(Number(ch.recency?.retention ?? 0) * 100)}%` : "未入 Top-K",
+    },
+    vector: {
+      contrib: cVec,
+      pct: (cVec / sum) * 100,
+      rank: ch.vector?.rank ?? null,
+      detail: !vecUsed ? "未启用" : (ch.vector?.rank != null ? `余弦 ${Number(ch.vector?.similarity ?? 0).toFixed(3)}` : "未入 Top-K"),
+    },
   };
 }
 
@@ -146,7 +166,7 @@ export function initGovernanceInspector(bridge) {
       backendStatusEl.textContent = `向量后端: ${vb.backend}`;
     }
 
-    if (state.hasRun) {
+    if (state.hasRun && !state.error && !state.loading) {
       const asOfNote = state.asOfSec ? ` · asOf ${fmtTime(state.asOfSec)}` : " · 当前时刻";
       timingEl.textContent = `命中 ${state.items.length} 条 · ${state.elapsedMs}ms${asOfNote}`;
     } else {
@@ -214,8 +234,13 @@ export function initGovernanceInspector(bridge) {
       rightMeta.appendChild(el("span", "badge b-self", `RRF ${Number(rrfScore).toFixed(4)}`));
       const locateBtn = el("button", "sm", "✦ 定位星点");
       locateBtn.addEventListener("click", () => {
-        focusStarNode?.(item.id);
-        toast(`已在星海定位：${item.title || item.id}`);
+        const focused = Boolean(focusStarNode?.(item.id));
+        if (focused) {
+          closeDrawer();
+          toast(`已在星海定位：${item.title || item.id}`);
+        } else {
+          toast("该节点当前不在星海画布中（可能为已取代或归档的历史节点）");
+        }
       });
       rightMeta.appendChild(locateBtn);
       head.appendChild(rightMeta);
@@ -283,8 +308,14 @@ export function initGovernanceInspector(bridge) {
   }
 
   async function runDebugRecall() {
-    const seq = ++searchSeq;
     const query = queryInput.value.trim();
+    if (!query) {
+      state.error = null;
+      toast("请输入检索词");
+      queryInput.focus();
+      return;
+    }
+    const seq = ++searchSeq;
     const limit = Number(limitSelect.value) || 10;
     const rawAsOf = asOfInput.value;
     let asOfSec = null;
@@ -351,11 +382,14 @@ export function initGovernanceInspector(bridge) {
     state.asOfSec = null;
     if (state.hasRun) runDebugRecall();
   });
+  limitSelect.addEventListener("change", () => {
+    if (state.hasRun && queryInput.value.trim()) runDebugRecall();
+  });
   histCheck.addEventListener("change", () => {
-    if (state.hasRun) runDebugRecall();
+    if (state.hasRun && queryInput.value.trim()) runDebugRecall();
   });
   asOfInput.addEventListener("change", () => {
-    if (state.hasRun) runDebugRecall();
+    if (state.hasRun && queryInput.value.trim()) runDebugRecall();
   });
 
   closeBtn.addEventListener("click", closeDrawer);

@@ -3784,16 +3784,16 @@
       if (currentView === "starfield") drawStarfield();
     },
     focusStarNode(nodeId) {
+      const pt = starPoints.find((p) => p.id === nodeId);
+      if (!pt) return false;
       hoveredStarId = nodeId;
       if (currentView !== "starfield") {
         switchView("starfield");
       }
-      const pt = starPoints.find((p) => p.id === nodeId);
-      if (pt) {
-        cam.x = -pt.wx * cam.zoom;
-        cam.y = -pt.wy * cam.zoom;
-      }
+      cam.x = -pt.wx * cam.zoom;
+      cam.y = -pt.wy * cam.zoom;
       drawStarfield();
+      return true;
     },
     async refreshStarfield() {
       try {

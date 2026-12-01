@@ -87,6 +87,10 @@
 - **🌌 潮汐星海（交互式 Canvas 星图）**：同心轨道潮汐星图（内圈永久锚点 → 中圈结构/知识 → 外圈情景/待决），支持鼠标拖拽平移、滚轮缩放、悬停高亮关联边、点击查看节点详情与可视化建边。
 - **📜 记忆流 & 🎯 锚点与目标**：支持按层级、项目（Project）、关键词与保留度筛选，面板内直接新建、编辑、强化、晋升、建边或归档记忆节点。
 - **⚙ 潮汐维护台**：潮汐水位分布条、待晋升/待归档候选队列、批量重要度确认（`set_importance`）、手动合并凝结、索引重建及外部 Markdown / Obsidian Vault 只读导入。
+- **🛡️ Starfield 2.0 三大可视化治理工作台（v2.1.0，零依赖零构建原生 ESM）**：
+  - **⚖ 双向冲突裁决台**：顶栏红点徽章联动星海画布玫瑰红 `contradicts` 边脉冲高亮；A/B 双栏安全纯文本对比正文、标签、时态区间与多重冲突计数，支持一键「保留左侧 / 保留右侧（`supersede`）」或「忽略（`dismiss`）」，裁决后提供 9 秒「快捷撤销」Toast 直连原子回滚。
+  - **🕒 批次事务时光机**：完整追踪 `archive / supersede / merge / delete` 历史事务批次，支持按动作类型与「仅显示未回滚」筛选、全局未回滚徽章、变更前快照展开预览、无弹窗 6 秒二次确认单批回滚与幂等 `409` 防护。
+  - **🔬 4 路 RRF 召回透视镜 & `asOf` 双时态切片**：只读调试（强制 `touch: false`，绝不污染节点访问计数），可视化展示 FTS5 BM25 / 图谱 1-Hop / 潮汐时近性 / 语义向量四色堆叠贡献条、单路秩次与 `sqlite-vec` 降级状态；支持 `asOf` 历史时间切片、`includeHistorical` 幽灵节点透视与一键星海定位。
 
 ### 5. 可选 AI 语义增强（默认关闭，100% 离线可用）
 - 不配置任何 API Key 即可 100% 本地离线完整运行；
@@ -94,7 +98,7 @@
 - **v2.0.0 双时态演化、可回滚治理与可插拔向量后端**：
   - **SQLite Schema v4 零丢数迁移**：沿用 Unix 秒级 `REAL` 时间戳，新增 `superseded_by` 与 `mutation_journal` 事务日志表；旧版本打开新库自动触发 `PRAGMA query_only = ON` 防损库保护。
   - **双时态冲突演化**：零 LLM 成本初筛 `supersedes` / `contradicts` / `refines`，被取代旧事实默认退出召回，`cg_recall` 支持 `includeHistorical` 与 `asOf` 时间旅行查询，并输出结构化 `rrfDebug` 诊断协议。
-  - **可回滚事务日志与冲突裁决**：破坏性操作（`archive` / `supersede` / `delete`）自动记写前快照，MCP 新增 `cg_rollback` 与 `cg_resolve_conflict`（Starfield 2.0 可视化治理工作台规划于 `v2.1.0`）。
+  - **可回滚事务日志与冲突裁决**：破坏性操作（`archive` / `supersede` / `delete` / `merge`）自动记写前快照，MCP 提供 `cg_rollback` 与 `cg_resolve_conflict`，并在 `v2.1.0` 提供完整 Starfield 2.0 可视化治理工作台。
   - **零强依赖 `VectorBackend`**：默认零依赖 `js-rerank`（Top-200 候选池余弦重排 + 空向量库预检零无效请求），支持显式配置 `vectorBackend: "sqlite-vec"` 动态加载，缺失或异常时无感降级回 `js-rerank`。
   - **苍蓝套件可选适配器（`adapters.azureSuite.mode`）**：支持 `"auto" | "on" | "off"`（默认 `"auto"`，环境变量 `LANXI_AZURE_SUITE` 可覆盖），空 `HOME` 独立用户零报错静默跳过，套件老用户无感联动。
 - **核心检索与 AI 增强底座（持续保留）**：内置零依赖 CJK + 代码标识符分词（Node 22 原生 `Intl.Segmenter("zh")` + 2-gram）、四路 RRF 融合、L0/L1/L2 渐进加载与 KV-Safe 确定性注入；接入 OpenAI 兼容接口后可选解锁候选集向量语义重排与 AI 情景智能凝结（`episodic` → `knowledge`）。
