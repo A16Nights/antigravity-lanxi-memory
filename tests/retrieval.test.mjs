@@ -7,17 +7,17 @@ import { DEFAULT_CONFIG } from "../lib/engine-utils.mjs";
 import { SqliteStore } from "../lib/store-sqlite.mjs";
 import { RetrievalEngine } from "../lib/retrieval.mjs";
 
-function seedNode(store, { id, layer = "knowledge", title, body, verification_state = "unverified" }) {
+function seedNode(store, { id, layer = "knowledge", title, abstract = "", body, verification_state = "unverified" }) {
   const ts = Date.now() / 1000;
   const node = {
-    id, layer, title, body, tags_json: "[]", aliases_json: "[]",
+    id, layer, title, abstract, body, tags_json: "[]", aliases_json: "[]",
     importance: 0.8, protected: 1, confidence: 0.8, lifecycle_state: "active",
     verification_state, access_count: 0, last_access: ts, created_at: ts, updated_at: ts,
     valid_from: null, valid_until: null, session_id: null, role: "assistant",
     source: "test", file_path: `/tmp/${id}.md`, content_hash: `h_${id}`, extra_json: "{}",
   };
   store.stmtUpsertNode.run(
-    node.id, node.layer, node.title, node.body, node.tags_json, node.aliases_json,
+    node.id, node.layer, node.title, node.abstract, node.body, node.tags_json, node.aliases_json,
     node.importance, node.protected, node.confidence, node.lifecycle_state,
     node.verification_state, node.access_count, node.last_access, node.created_at, node.updated_at,
     node.valid_from, node.valid_until, node.session_id, node.role, node.source, node.file_path,
@@ -59,6 +59,23 @@ test("retrieval: strictness tiers, bidirectional conflict/supersedes alerts, and
     // recallHybrid with embedding disabled reuses ftsResults cleanly
     const hyb = await retrieval.recallHybrid({ query: "网关超时配置", limit: 3, touch: false });
     assert.ok(hyb.length >= 1);
+
+    // L0 / L1 / L2 progressive disclosure
+    const l0 = retrieval.recall({ query: "网关超时配置", strictness: "balanced", touch: false, detailLevel: "l0" });
+    const l0Old = l0.find((h) => h.id === "r_old");
+    assert.ok(l0Old.abstract);
+    assert.equal(l0Old.body, undefined);
+    assert.equal(l0Old.relations, undefined);
+
+    const l1 = retrieval.recall({ query: "网关超时配置", strictness: "balanced", touch: false, detailLevel: "l1" });
+    const l1Old = l1.find((h) => h.id === "r_old");
+    assert.equal(l1Old.body, undefined);
+    assert.ok(Array.isArray(l1Old.relations) && l1Old.relations.length >= 2);
+
+    const l2 = retrieval.recall({ query: "网关超时配置", strictness: "balanced", touch: false, detailLevel: "l2" });
+    const l2Old = l2.find((h) => h.id === "r_old");
+    assert.equal(l2Old.body, "旧版网关默认超时 3000ms。");
+    assert.ok(Array.isArray(l2Old.relations) && l2Old.relations.length >= 2);
   } finally {
     try { store?.close(); } catch {}
     fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });

@@ -20,7 +20,7 @@ test("graph-ops: setImportanceBatch mixed results, reflect filters unknown IDs, 
     const ts = Date.now() / 1000;
     const mkNode = (id, layer, importance, prot) => {
       const node = {
-        id, layer, title: `title-${id}`, body: `body-${id}`,
+        id, layer, title: `title-${id}`, abstract: `abs-${id}`, body: `body-${id}`,
         tags_json: "[]", aliases_json: "[]", importance, protected: prot, confidence: 0.7,
         lifecycle_state: "active", verification_state: "unverified", access_count: 0,
         last_access: ts, created_at: ts, updated_at: ts, valid_from: null, valid_until: null,
@@ -29,7 +29,7 @@ test("graph-ops: setImportanceBatch mixed results, reflect filters unknown IDs, 
       };
       node.file_path = md.persistNodeToDisk(node, []);
       store.stmtUpsertNode.run(
-        node.id, node.layer, node.title, node.body, node.tags_json, node.aliases_json,
+        node.id, node.layer, node.title, node.abstract, node.body, node.tags_json, node.aliases_json,
         node.importance, node.protected, node.confidence, node.lifecycle_state,
         node.verification_state, node.access_count, node.last_access, node.created_at, node.updated_at,
         node.valid_from, node.valid_until, node.session_id, node.role, node.source, node.file_path,

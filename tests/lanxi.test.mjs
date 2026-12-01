@@ -612,6 +612,7 @@ test("Lightweight conflict alerts, evidence_files freshness, and derived_from pr
     const afterRebuild = engine.readMemory(cons.id);
     assert.ok(afterRebuild.derived_from.includes(ep1.id) && afterRebuild.derived_from.includes(dupNode.id));
     assert.equal(afterRebuild.evidence_files.length, 2);
+    assert.ok(afterRebuild.abstract && afterRebuild.abstract.length > 0);
 
     // 6. Unresolved items must NOT inflate maintenanceCount badge (shown in Anchors / Stream instead)
     engine.writeMemory({

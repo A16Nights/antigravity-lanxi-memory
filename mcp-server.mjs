@@ -16,6 +16,7 @@ const TOOLS = [
       properties: {
         content: { type: "string", description: "记忆正文，支持 Markdown 与 [[目标ID]] 双向链接" },
         title: { type: "string", description: "可选标题（不填则自动从正文首行提取）" },
+        abstract: { type: "string", description: "可选 L0 一句话索引摘要（<=120 字；不填则确定性从正文首段提取）" },
         layer: {
           type: "string",
           enum: VALID_LAYERS,
@@ -48,7 +49,8 @@ const TOOLS = [
         project: { type: "string", description: "可选：项目名称，优先加权匹配该项目记忆（不漏出跨项目记忆）" },
         strictProject: { type: "boolean", description: "为 true 时严格只返回匹配 project 的记忆，默认 false" },
         limit: { type: "integer", description: "返回条数，默认 8" },
-        includeExpired: { type: "boolean", description: "是否包含已过期记忆，默认 false" }
+        includeExpired: { type: "boolean", description: "是否包含已过期记忆，默认 false" },
+        detailLevel: { type: "string", enum: ["l0", "l1", "l2"], description: "渐进加载粒度：l0（仅索引摘要）、l1（结构概览+1-hop关联，默认）、l2（含完整正文）" }
       }
     }
   },
@@ -72,6 +74,7 @@ const TOOLS = [
       properties: {
         id: { type: "string", description: "记忆节点 ID" },
         title: { type: "string" },
+        abstract: { type: "string", description: "可选 L0 一句话索引摘要（<=120 字）" },
         content: { type: "string" },
         layer: { type: "string", enum: VALID_LAYERS },
         importance: { type: "number" },
@@ -226,6 +229,7 @@ async function dispatchTool(name, args = {}) {
         limit: args.limit ?? 8,
         includeExpired: Boolean(args.includeExpired),
         touch: true,
+        detailLevel: args.detailLevel || "l1",
       });
       const externalHits = args.query
         ? engine.searchExternalKnowledge(args.query, { project: args.project || "", limit: 3 })

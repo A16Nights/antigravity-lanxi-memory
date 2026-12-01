@@ -34,8 +34,20 @@ test("config-store: atomic save, corrupt config is never overwritten, Infinity r
     const reloaded = store.loadConfig();
     assert.equal(reloaded.brainName, "蓝汐");
     assert.equal(fs.readFileSync(cfgPath, "utf8"), brokenContent);
-    const backups = fs.readdirSync(tmpDir).filter((f) => f.startsWith("config.json.corrupt."));
-    assert.ok(backups.length >= 1);
+    const backups1 = fs.readdirSync(tmpDir).filter((f) => f.startsWith("config.json.corrupt."));
+    assert.equal(backups1.length, 1);
+
+    // Repeated loadConfig calls must NOT pile up duplicate corrupt backups
+    store.loadConfig();
+    store.loadConfig();
+    const backups2 = fs.readdirSync(tmpDir).filter((f) => f.startsWith("config.json.corrupt."));
+    assert.equal(backups2.length, 1);
+
+    // Array JSON must also be rejected as invalid config object
+    fs.writeFileSync(cfgPath, '["not","an","object"]', "utf8");
+    const arrReload = store.loadConfig();
+    assert.equal(arrReload.brainName, "蓝汐");
+    assert.equal(arrReload[0], undefined);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
   }

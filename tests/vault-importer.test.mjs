@@ -60,6 +60,26 @@ test("vault-importer: clamps invalid edge weight, cleans failed node disk/edges,
     assert.equal(fs.existsSync(md.nodeFilePath("knowledge", "fail_node")), false);
     assert.equal(store.db.prepare("SELECT COUNT(*) AS c FROM edges WHERE source_id = 'fail_node'").get().c, 0);
 
+    // 2b. SAVEPOINT rollback when stmtUpsertNode succeeds but upsertFtsForNode throws
+    fs.writeFileSync(
+      path.join(srcDir, "knowledge", "fts_fail_node.md"),
+      '---\nid: "fts_fail_node"\ntitle: "FTS失败节点"\n---\n\n正文。\n',
+      "utf8"
+    );
+    const res2b = importFromVault(srcDir, {
+      sqliteStore: store,
+      getConfig: () => cfg,
+      persistNodeToDisk: (node, edges, opts) => md.persistNodeToDisk(node, edges, opts),
+      upsertFtsForNode: (node) => {
+        if (node.id === "fts_fail_node") throw new Error("SIMULATED_FTS_FAIL");
+        store.upsertFtsForNode(node);
+      },
+      markIndexFresh: () => {},
+    });
+    assert.ok(res2b.errors >= 1);
+    assert.equal(store.getNodeById("fts_fail_node"), undefined, "SAVEPOINT must roll back half-committed node row");
+    assert.equal(fs.existsSync(md.nodeFilePath("knowledge", "fts_fail_node")), false);
+
     // 3. Outer transaction failure (stmtUpsertEdge throws) cleans all newly written batch files
     fs.writeFileSync(
       path.join(srcDir, "knowledge", "tx_rollback_node.md"),
