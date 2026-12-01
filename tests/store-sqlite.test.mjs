@@ -126,6 +126,21 @@ test("store-sqlite: PRAGMA user_version in-place migration from legacy v0 schema
     store.close();
     store = new SqliteStore(dbPath);
     assert.equal(store.getSchemaVersion(), CURRENT_SCHEMA_VERSION);
+    assert.equal(store.schemaVersionMismatch, null);
+
+    // Future schema version (> CURRENT_SCHEMA_VERSION) warns instead of silent pass-through
+    store.db.exec("PRAGMA user_version = 99");
+    store.close();
+    const origWarn = console.warn;
+    let warned = "";
+    console.warn = (msg) => { warned += String(msg); };
+    try {
+      store = new SqliteStore(dbPath);
+    } finally {
+      console.warn = origWarn;
+    }
+    assert.ok(warned.includes("99"));
+    assert.equal(store.schemaVersionMismatch?.current, 99);
   } finally {
     try { legacyDb?.close(); } catch {}
     try { store?.close(); } catch {}

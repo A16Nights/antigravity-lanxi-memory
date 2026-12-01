@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_CONFIG,
   sanitizeId,
+  extractAbstract,
   extractQueryTerms,
   buildFtsQuery,
   isNodeProtected,
@@ -28,6 +29,28 @@ test("engine-utils: extractQueryTerms stopword filtering and buildFtsQuery", () 
 
   const q = buildFtsQuery("SQLite FTS5", { filterStopwords: true });
   assert.equal(q, '"sqlite" OR "fts5"');
+
+  // Long query (>30 chars) must keep trailing technical identifier instead of dropping at 24 terms
+  const longQuery = "这是一段很长的中文排查描述用来测试长查询词元保留策略不会截断末尾的报错标识 ERR_SQLITE_BUSY_TIMEOUT";
+  const longTerms = extractQueryTerms(longQuery, { filterStopwords: true });
+  assert.ok(longTerms.includes("err_sqlite_busy_timeout"));
+});
+
+test("engine-utils: extractAbstract preserves snake_case identifiers while stripping Markdown syntax", () => {
+  const md = [
+    "```js",
+    "const hidden = 1;",
+    "```",
+    "",
+    "**核心结论**：使用 `PRAGMA user_version` 在 [config_store.mjs](https://example.com) 中维护 `lifecycle_state` 与 _斜体说明_。",
+  ].join("\n");
+  const abs = extractAbstract({ title: "测试", body: md });
+  assert.ok(abs.includes("PRAGMA user_version"));
+  assert.ok(abs.includes("config_store.mjs"));
+  assert.ok(abs.includes("lifecycle_state"));
+  assert.ok(!abs.includes("**"));
+  assert.ok(!abs.includes("https://example.com"));
+  assert.ok(!abs.includes("const hidden"));
 });
 
 test("engine-utils: isNodeProtected respects unconfirmed hint vs confirmed importance", () => {

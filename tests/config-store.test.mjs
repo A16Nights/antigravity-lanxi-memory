@@ -48,6 +48,23 @@ test("config-store: atomic save, corrupt config is never overwritten, Infinity r
     const arrReload = store.loadConfig();
     assert.equal(arrReload.brainName, "蓝汐");
     assert.equal(arrReload[0], undefined);
+
+    // Legacy config with only autoRecallMaxChars inherits maxInjectChars
+    const legacyDir = path.join(tmpDir, "legacy-sub");
+    fs.mkdirSync(legacyDir, { recursive: true });
+    const legacyCfgPath = path.join(legacyDir, "custom-lanxi.json");
+    fs.writeFileSync(legacyCfgPath, JSON.stringify({ autoRecallMaxChars: 1200 }), "utf8");
+    const legacyStore = new ConfigStore(tmpDir, legacyCfgPath);
+    assert.equal(legacyStore.config.maxInjectChars, 1200);
+
+    // Custom configPath corrupt backup rotation cleans files in path.dirname(configPath)
+    fs.writeFileSync(legacyCfgPath, "{bad", "utf8");
+    for (let i = 0; i < 4; i++) {
+      fs.writeFileSync(path.join(legacyDir, `custom-lanxi.json.corrupt.100000${i}`), "{bad", "utf8");
+    }
+    legacyStore.loadConfig();
+    const customCorrupts = fs.readdirSync(legacyDir).filter((f) => f.startsWith("custom-lanxi.json.corrupt."));
+    assert.equal(customCorrupts.length, 3);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
   }

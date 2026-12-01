@@ -50,7 +50,8 @@ const TOOLS = [
         strictProject: { type: "boolean", description: "为 true 时严格只返回匹配 project 的记忆，默认 false" },
         limit: { type: "integer", description: "返回条数，默认 8" },
         includeExpired: { type: "boolean", description: "是否包含已过期记忆，默认 false" },
-        detailLevel: { type: "string", enum: ["l0", "l1", "l2"], description: "渐进加载粒度：l0（仅索引摘要）、l1（结构概览+1-hop关联，默认）、l2（含完整正文）" }
+        detailLevel: { type: "string", enum: ["l0", "l1", "l2"], description: "渐进加载粒度：l0（仅索引摘要）、l1（结构概览+1-hop关联，默认）、l2（含完整正文）" },
+        debug: { type: "boolean", description: "可选：返回各 RRF 检索通道名次与分值诊断信息" }
       }
     }
   },
@@ -230,6 +231,7 @@ async function dispatchTool(name, args = {}) {
         includeExpired: Boolean(args.includeExpired),
         touch: true,
         detailLevel: args.detailLevel || "l1",
+        debug: Boolean(args.debug),
       });
       const externalHits = args.query
         ? engine.searchExternalKnowledge(args.query, { project: args.project || "", limit: 3 })
