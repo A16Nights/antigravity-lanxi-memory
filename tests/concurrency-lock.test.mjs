@@ -23,7 +23,7 @@ test("concurrency-lock: 4 parallel processes race for wx lock (at most 1 wins), 
       const res = acquireOrganizeLock(lockPath, { staleMs: 60000 });
       process.stdout.write(res.acquired ? "WON\\n" : "LOST\\n");
       if (res.acquired) {
-        setTimeout(() => { releaseOrganizeLock(lockPath); process.exit(0); }, 250);
+        setTimeout(() => { releaseOrganizeLock(lockPath); process.exit(0); }, 1200);
       } else {
         process.exit(0);
       }
@@ -51,8 +51,14 @@ test("concurrency-lock: 4 parallel processes race for wx lock (at most 1 wins), 
     assert.equal(winners, 1, `exactly 1 of 4 racers must acquire wx lock, got results=${JSON.stringify(results)}`);
     assert.equal(fs.existsSync(lockPath), false, "lock file must be released after winner exits");
 
-    // 2. Dead PID stale lock file is safely reclaimed
-    fs.writeFileSync(lockPath, JSON.stringify({ pid: 999999, ts: Date.now() - 1000 }), "utf8");
+    // 2. Dead PID stale lock file is safely reclaimed (use real exited child PID to avoid high pid_max collisions)
+    const deadPid = await new Promise((resolve, reject) => {
+      const dummy = spawn(process.execPath, ["-e", "process.exit(0)"]);
+      const pid = dummy.pid;
+      dummy.on("error", reject);
+      dummy.on("exit", () => resolve(pid));
+    });
+    fs.writeFileSync(lockPath, JSON.stringify({ pid: deadPid, ts: Date.now() - 1000 }), "utf8");
     const reclaimed = acquireOrganizeLock(lockPath, { staleMs: 60000 });
     assert.equal(reclaimed.acquired, true, "stale lock owned by dead PID must be safely reclaimed");
     assert.equal(reclaimed.recoveredStale, true);

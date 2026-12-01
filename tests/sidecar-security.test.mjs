@@ -23,10 +23,12 @@ async function startSidecar(dataDir) {
   });
 
   const port = await new Promise((resolve, reject) => {
+    let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => reject(new Error(`sidecar startup timeout: ${stderr}`)), 8000);
     child.stdout.on("data", (chunk) => {
-      const m = /http:\/\/127\.0\.0\.1:(\d+)/.exec(chunk.toString("utf8"));
+      stdout += chunk.toString("utf8");
+      const m = /http:\/\/127\.0\.0\.1:(\d+)/.exec(stdout);
       if (m) {
         clearTimeout(timer);
         resolve(Number(m[1]));

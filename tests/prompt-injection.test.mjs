@@ -54,6 +54,7 @@ test("prompt-injection: malicious closing tags & control chars are escaped in Se
       1,
       "SessionStart must contain only the single outer opening tag"
     );
+    assert.ok(!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(sessionSnap1), "SessionStart must strip ASCII control chars");
 
     // 2. PreInvocation dynamic recall block
     const hits = engine.recall({ query: "注入攻击测试节点", limit: 5, touch: true, detailLevel: "l0" });
@@ -71,6 +72,7 @@ test("prompt-injection: malicious closing tags & control chars are escaped in Se
       1,
       "PreInvocation must contain only the single outer opening tag"
     );
+    assert.ok(!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(dynamicOut), "PreInvocation must strip ASCII control chars");
 
     // 3. KV-Safe stable prefix remains strictly byte-identical after recall touches
     const sessionSnap2 = renderSession();

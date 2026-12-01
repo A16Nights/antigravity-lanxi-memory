@@ -86,9 +86,14 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 
 ### 5. Optional AI Semantic Enhancement (Off by Default)
 - Runs 100% locally offline without any API key.
-- Prefer passing keys via environment variables `LANXI_LLM_API_KEY` (and optional `LANXI_EMBEDDING_API_KEY`) rather than storing plaintext keys on disk; local `config.json` is written with `0600` permissions on POSIX systems.
-- **v1.6.0 Retrieval & Context Governance**: Zero-dependency CJK + code-identifier tokenizer (Node 22 built-in `Intl.Segmenter("zh")` + 2-gram fallback), **4-channel RRF fusion** (lexical + 1-hop graph expansion + recency/importance + Top-200 candidate-set vector reranking with `debug: true`), **L0/L1/L2 progressive disclosure** (`cg_recall` `detailLevel`, L0-first `PreInvocation` under `maxInjectChars` budget), and **KV-Safe deterministic injection** to preserve LLM Prompt Cache prefixes.
-- Optionally configure any OpenAI-compatible endpoint in Maintenance to unlock **Candidate-Set Vector Reranking** and **AI Distillation** (condensing scattered `episodic` notes into dense `knowledge` nodes).
+- **ENV-First Credentials & Redaction (v2.0.0)**: Resolves keys in strict order (`ai.apiKeyEnv` > `LANXI_LLM_API_KEY` / `LANXI_EMBEDDING_API_KEY` > `LANXI_API_KEY` > `OPENAI_API_KEY` for OpenAI endpoints only > disk `config.json`); auto-tightens existing POSIX `config.json` permissions to `0600` on startup and scrubs secrets across all responses and error paths via `redactConfig` / `redactSecrets`.
+- **v2.0.0 Bitemporal Evolution, Rollback Journal & Pluggable VectorBackend**:
+  - **Zero-Data-Loss Schema v4 Migration**: Preserves numeric Unix-second `REAL` timestamps while adding `superseded_by` and `mutation_journal`; older versions opening a v4 DB automatically drop into `PRAGMA query_only = ON` read-only protection.
+  - **Bitemporal Conflict Evolution**: Zero-LLM candidate screening classifies `supersedes`, `contradicts`, and `refines`; superseded facts drop out of default recall while `cg_recall` supports `includeHistorical` and `asOf` time-travel queries plus structured `rrfDebug` diagnostics.
+  - **Transactional Rollback & Conflict Resolution**: Destructive operations (`archive`, `supersede`, `delete`) record pre-mutation snapshots; MCP adds `cg_rollback` and `cg_resolve_conflict` (Starfield 2.0 visual governance UI is slated for `v2.1.0`).
+  - **Zero-Dependency `VectorBackend`**: Defaults to zero-dep `js-rerank` (Top-200 candidate pool + `hasVectors()` cold-start pre-check); supports explicit opt-in `vectorBackend: "sqlite-vec"` with automatic degradation back to `js-rerank`.
+  - **Pluggable Azure Suite Adapter (`adapters.azureSuite.mode`)**: Supports `"auto" | "on" | "off"` (default `"auto"`, overridable via `LANXI_AZURE_SUITE`) for clean zero-error standalone startup on empty `HOME` and seamless suite integration when present.
+- **Upgrading from v1.6 to v2.0**: Drop-in upgrade; first startup atomically migrates Schema v3 → v4 in place without touching Markdown truth files. Note that environment variables now take precedence over disk `config.json` keys.
 
 ### 6. External Knowledge Sync, Project Briefing, Provenance Rollback & Cross-Tool MCP Share
 - **📚 External Knowledge Directory Incremental Sync**: Bind local Markdown/text note directories read-only; incrementally chunks and indexes modified files into FTS5 by mtime & hash without touching source files, and surfaces matches automatically during recall.

@@ -90,9 +90,14 @@
 
 ### 5. 可选 AI 语义增强（默认关闭，100% 离线可用）
 - 不配置任何 API Key 即可 100% 本地离线完整运行；
-- 推荐优先通过环境变量 `LANXI_LLM_API_KEY`（以及可选 `LANXI_EMBEDDING_API_KEY`）注入密钥，避免明文落盘；若写入本地 `config.json`，在 POSIX 平台默认收紧为 `0600` 权限；
-- **v1.6.0 检索与上下文治理跃迁**：内置零依赖 CJK + 代码标识符分词器（Node 22 原生 `Intl.Segmenter("zh")` + 2-gram 兜底）、**四路 RRF 混合检索**（词法 + 1-hop 图谱邻域扩散 + 时效/重要度 + Top-200 候选池向量重排，支持 `debug: true` 诊断）、**L0/L1/L2 渐进加载**（`cg_recall` 支持 `detailLevel`、`PreInvocation` 默认 L0 + `maxInjectChars` 硬预算）与 **KV-Safe 确定性注入**（稳定前缀与规范排序，保护大模型 Prompt Cache）；
-- 在「潮汐维护 → 可选 AI 增强接口」中接入任意 OpenAI 兼容接口后，可额外解锁 **候选集向量语义重排** 与 **AI 智能凝结（自动将多条零散 `episodic` 情景提炼合成为高密度 `knowledge` 节点）**。
+- **ENV 优先密钥解析与脱敏（v2.0.0）**：支持 `ai.apiKeyEnv` 自定义环境变量 > `LANXI_LLM_API_KEY` / `LANXI_EMBEDDING_API_KEY` > `LANXI_API_KEY` > `OPENAI_API_KEY`（仅 OpenAI 域名生效，不透传给第三方网关）> 磁盘 `config.json`；POSIX 启动自动自检并收紧存量配置至 `0600`，所有对外响应与报错全链路 `redactConfig`/`redactSecrets` 脱敏；
+- **v2.0.0 双时态演化、可回滚治理与可插拔向量后端**：
+  - **SQLite Schema v4 零丢数迁移**：沿用 Unix 秒级 `REAL` 时间戳，新增 `superseded_by` 与 `mutation_journal` 事务日志表；旧版本打开新库自动触发 `PRAGMA query_only = ON` 防损库保护。
+  - **双时态冲突演化**：零 LLM 成本初筛 `supersedes` / `contradicts` / `refines`，被取代旧事实默认退出召回，`cg_recall` 支持 `includeHistorical` 与 `asOf` 时间旅行查询，并输出结构化 `rrfDebug` 诊断协议。
+  - **可回滚事务日志与冲突裁决**：破坏性操作（`archive` / `supersede` / `delete`）自动记写前快照，MCP 新增 `cg_rollback` 与 `cg_resolve_conflict`（Starfield 2.0 可视化治理工作台规划于 `v2.1.0`）。
+  - **零强依赖 `VectorBackend`**：默认零依赖 `js-rerank`（Top-200 候选池余弦重排 + 空向量库预检零无效请求），支持显式配置 `vectorBackend: "sqlite-vec"` 动态加载，缺失或异常时无感降级回 `js-rerank`。
+  - **苍蓝套件可选适配器（`adapters.azureSuite.mode`）**：支持 `"auto" | "on" | "off"`（默认 `"auto"`，环境变量 `LANXI_AZURE_SUITE` 可覆盖），空 `HOME` 独立用户零报错静默跳过，套件老用户无感联动。
+- **v1.6 → v2.0 升级指引**：直接覆盖升级即可，首次启动会在单个事务内自动完成 Schema v3 → v4 原地迁移并保留全部 Markdown 真源；若此前在 `config.json` 中存有明文 Key 且同时设置了环境变量，升级后环境变量将优先生效。
 
 ### 6. 外部知识目录增量同步、项目活地图、溯源回滚、断点防重与跨工具 MCP 共享
 - **📚 外部知识目录增量同步 FTS5**：支持在维护台绑定本地经验文档或笔记目录（只读），按文件修改时间与哈希自动增量切块同步进 FTS5 索引，绝不修改原文件；对话召回时自动匹配外部知识切片。
