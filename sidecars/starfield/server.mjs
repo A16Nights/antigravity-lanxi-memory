@@ -394,25 +394,50 @@ const server = http.createServer(async (req, res) => {
 
       // === Starfield 2.0 Governance HTTP Contract (/api/governance/*) ===
       if (req.method === "GET" && pathname === "/api/governance/conflicts") {
-        const limit = parseInt(url.searchParams.get("limit") || "20", 10);
-        const offset = parseInt(url.searchParams.get("offset") || "0", 10);
+        const rawLimit = Number.parseInt(url.searchParams.get("limit") || "20", 10);
+        const rawOffset = Number.parseInt(url.searchParams.get("offset") || "0", 10);
+        const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, rawLimit)) : 20;
+        const offset = Number.isFinite(rawOffset) ? Math.max(0, rawOffset) : 0;
         sendJson(res, 200, { ok: true, ...engine.listPendingConflicts({ limit, offset }) });
         return;
       }
 
       if (req.method === "POST" && pathname === "/api/governance/conflicts/resolve") {
         const body = await readBody(req);
-        const result = engine.resolveConflict(body.keepId, body.targetId, {
-          action: body.action || "supersede",
-          reason: body.reason || "",
-        });
-        sendJson(res, 200, { ok: true, ...result });
+        const keepId = typeof body.keepId === "string" ? body.keepId.trim() : "";
+        const targetId = typeof body.targetId === "string" ? body.targetId.trim() : "";
+        const action = typeof body.action === "string" && body.action.trim() ? body.action.trim() : "supersede";
+        if (!keepId || !targetId) {
+          sendJson(res, 400, { ok: false, error: "keepId and targetId are required" });
+          return;
+        }
+        if (keepId === targetId) {
+          sendJson(res, 400, { ok: false, error: "keepId and targetId must be different" });
+          return;
+        }
+        if (action !== "supersede" && action !== "dismiss") {
+          sendJson(res, 400, { ok: false, error: `Unsupported conflict action: ${action}` });
+          return;
+        }
+        try {
+          const result = engine.resolveConflict(keepId, targetId, {
+            action,
+            reason: typeof body.reason === "string" ? body.reason : "",
+          });
+          sendJson(res, 200, { ok: true, ...result });
+        } catch (cfErr) {
+          const msg = cfErr?.message || String(cfErr);
+          const isNotFound = cfErr?.statusCode === 404 || /not found|不存在|未找到/i.test(msg);
+          sendJson(res, isNotFound ? 404 : (cfErr?.statusCode || 400), { ok: false, error: msg });
+        }
         return;
       }
 
       if (req.method === "GET" && pathname === "/api/governance/journal") {
-        const limit = parseInt(url.searchParams.get("limit") || "20", 10);
-        const offset = parseInt(url.searchParams.get("offset") || "0", 10);
+        const rawLimit = Number.parseInt(url.searchParams.get("limit") || "20", 10);
+        const rawOffset = Number.parseInt(url.searchParams.get("offset") || "0", 10);
+        const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, rawLimit)) : 20;
+        const offset = Number.isFinite(rawOffset) ? Math.max(0, rawOffset) : 0;
         const action = url.searchParams.get("action") || null;
         const onlyUnrolled = url.searchParams.get("onlyUnrolled") === "1" || url.searchParams.get("onlyUnrolled") === "true";
         const items = engine.listJournalBatches({ limit, offset, action, onlyUnrolled, includePreview: true });

@@ -142,6 +142,38 @@ test("sidecar-security: enforces Bearer auth, rejects ?token= & cross-origin CSR
     const rb = await rRollback.json();
     assert.equal(rb.rolledBack, true);
     assert.deepEqual([...rb.restoredIds].sort(), ["sec_n1", "sec_n2"]);
+
+    // 6. All 5 /api/governance/* endpoints must enforce 401 without token and 403 on cross-origin write
+    for (const [method, endpoint] of [
+      ["GET", "/api/governance/conflicts"],
+      ["GET", "/api/governance/journal"],
+      ["POST", "/api/governance/conflicts/resolve"],
+      ["POST", "/api/governance/rollback"],
+      ["POST", "/api/governance/recall-debug"],
+    ]) {
+      const rNoTok = await fetch(`${srv.baseUrl}${endpoint}`, {
+        method,
+        ...(method === "POST" ? { headers: { "Content-Type": "application/json" }, body: "{}" } : {}),
+      });
+      assert.equal(rNoTok.status, 401, `${method} ${endpoint} without token must return 401`);
+    }
+
+    for (const endpoint of [
+      "/api/governance/conflicts/resolve",
+      "/api/governance/rollback",
+      "/api/governance/recall-debug",
+    ]) {
+      const rEvil = await fetch(`${srv.baseUrl}${endpoint}`, {
+        method: "POST",
+        headers: {
+          "x-sidecar-token": srv.token,
+          "Content-Type": "application/json",
+          Origin: "https://evil.example",
+        },
+        body: "{}",
+      });
+      assert.equal(rEvil.status, 403, `POST ${endpoint} with cross-origin Origin must return 403`);
+    }
   } finally {
     if (srv?.child) {
       srv.child.kill();

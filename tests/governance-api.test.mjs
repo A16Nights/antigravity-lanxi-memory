@@ -74,12 +74,13 @@ test("v2.1.0 Commit 1: 3 backend P2s closed (sqlite-vec degraded status, merge r
     assert.equal(noHandlerBackend.getStatus().backend, "js-rerank");
     assert.equal(noHandlerBackend.getStatus().degraded, true);
 
-    // P2 #2: merge decision records unified journal snapshot and rollbackBatch restores keepNode + merged sources
+    // P2 #2: merge decision records unified journal snapshot (with disk .md) and rollbackBatch restores keepNode + merged sources
     engine.writeMemory({
       id: "m_keep",
       layer: "knowledge",
       title: "缓存规范原始版",
-      content: "原始缓存规范正文。",
+      content: "原始缓存规范正文。\n- 规则 1：本地 LRU 上限 512MB",
+      tags: ["cache", "orig"],
       importance: 0.7,
       detectConflicts: false,
     });
@@ -87,10 +88,15 @@ test("v2.1.0 Commit 1: 3 backend P2s closed (sqlite-vec degraded status, merge r
       id: "m_dup",
       layer: "knowledge",
       title: "缓存规范碎片补充",
-      content: "碎片补充正文。",
+      content: "碎片补充正文。\n- 规则 2：过期时间 600s",
+      tags: ["cache", "dup"],
       importance: 0.5,
       detectConflicts: false,
     });
+    const keepMdPath = engine.sqliteStore.getNodeById("m_keep").file_path;
+    const dupMdPath = engine.sqliteStore.getNodeById("m_dup").file_path;
+    const origKeepMd = fs.readFileSync(keepMdPath, "utf8");
+    const origDupMd = fs.readFileSync(dupMdPath, "utf8");
 
     const mergeRes = applyKnowledgeAuditDecision(engine, {
       status: "merge",
@@ -104,13 +110,34 @@ test("v2.1.0 Commit 1: 3 backend P2s closed (sqlite-vec degraded status, merge r
     assert.ok(mergeRes.journalBatchId, "merge must return journalBatchId");
     assert.equal(engine.sqliteStore.getNodeById("m_keep").title, "缓存规范合并版");
     assert.equal(engine.sqliteStore.getNodeById("m_dup").lifecycle_state, "archived");
+    assert.notEqual(fs.readFileSync(keepMdPath, "utf8"), origKeepMd, "keep .md should reflect merged content");
 
     const rbMerge = engine.rollbackBatch(mergeRes.journalBatchId);
     assert.equal(rbMerge.rolledBack, true);
     assert.equal(engine.sqliteStore.getNodeById("m_keep").title, "缓存规范原始版");
     assert.equal(engine.sqliteStore.getNodeById("m_dup").lifecycle_state, "active");
+    assert.equal(fs.readFileSync(keepMdPath, "utf8"), origKeepMd, "keep .md on disk must be restored verbatim");
+    assert.equal(fs.readFileSync(dupMdPath, "utf8"), origDupMd, "archived source .md on disk must be restored verbatim");
     const mergedEdges = engine.db.prepare("SELECT COUNT(*) AS c FROM edges WHERE relation = 'merged_from'").get().c;
     assert.equal(mergedEdges, 0, "merged_from edges must be cleaned on merge rollback");
+
+    // P1-2: mid-merge error must not leave orphan journal batch
+    const origUpdate = engine.updateMemory.bind(engine);
+    const beforeBatches = engine.countJournalBatches({ onlyUnrolled: true });
+    engine.updateMemory = () => { throw new Error("simulated_merge_failure"); };
+    try {
+      assert.throws(() => {
+        applyKnowledgeAuditDecision(engine, {
+          status: "merge",
+          keepId: "m_keep",
+          archiveIds: ["m_dup"],
+          mergedSummary: "不会生效的正文",
+        });
+      }, /simulated_merge_failure/);
+    } finally {
+      engine.updateMemory = origUpdate;
+    }
+    assert.equal(engine.countJournalBatches({ onlyUnrolled: true }), beforeBatches, "failed merge must clean up orphan journal batch");
 
     // P2 #3: resolveConflict('supersede') rollback restores BOTH keepRow (pending_conflict + contradicts edges) and targetRow
     engine.writeMemory({
@@ -242,6 +269,93 @@ test("v2.1.0 Commit 1: /api/governance/* HTTP contract (conflicts pagination, 40
     assert.equal(rRb2.status, 409);
     const rb2Body = await rRb2.json();
     assert.equal(rb2Body.alreadyRolledBack, true);
+
+    // 4. Invalid query params on /api/governance/journal must normalize limit/offset
+    const rBadPage = await fetch(`${srv.baseUrl}/api/governance/journal?limit=abc&offset=-5`, { headers: authHdr });
+    assert.equal(rBadPage.status, 200);
+    const badPageData = await rBadPage.json();
+    assert.equal(badPageData.limit, 20);
+    assert.equal(badPageData.offset, 0);
+
+    // 5. Validation (400/404) & dismiss branch on /api/governance/conflicts/resolve
+    const rMissing = await fetch(`${srv.baseUrl}/api/governance/conflicts/resolve`, {
+      method: "POST",
+      headers: postHdr,
+      body: JSON.stringify({ keepId: "gov_a" }),
+    });
+    assert.equal(rMissing.status, 400);
+
+    const rBadAct = await fetch(`${srv.baseUrl}/api/governance/conflicts/resolve`, {
+      method: "POST",
+      headers: postHdr,
+      body: JSON.stringify({ keepId: "gov_a", targetId: "gov_b", action: "drop_table" }),
+    });
+    assert.equal(rBadAct.status, 400);
+
+    const rNotFound = await fetch(`${srv.baseUrl}/api/governance/conflicts/resolve`, {
+      method: "POST",
+      headers: postHdr,
+      body: JSON.stringify({ keepId: "gov_a", targetId: "nonexistent_node_xyz", action: "supersede" }),
+    });
+    assert.equal(rNotFound.status, 404);
+
+    // After previous rollback, gov_a vs gov_b conflict is restored; test dismiss creates NO new journal batch
+    const beforeDismissJournal = await (await fetch(`${srv.baseUrl}/api/governance/journal?onlyUnrolled=1`, { headers: authHdr })).json();
+    const rDismiss = await fetch(`${srv.baseUrl}/api/governance/conflicts/resolve`, {
+      method: "POST",
+      headers: postHdr,
+      body: JSON.stringify({ keepId: "gov_a", targetId: "gov_b", action: "dismiss", reason: "false_positive" }),
+    });
+    assert.equal(rDismiss.status, 200);
+    const dismissBody = await rDismiss.json();
+    assert.equal(dismissBody.ok, true);
+    assert.equal(dismissBody.journalBatchId ?? null, null, "dismiss must not return a journalBatchId");
+    const afterDismissConf = await (await fetch(`${srv.baseUrl}/api/governance/conflicts`, { headers: authHdr })).json();
+    assert.equal(afterDismissConf.total, 0);
+    const afterDismissJournal = await (await fetch(`${srv.baseUrl}/api/governance/journal?onlyUnrolled=1`, { headers: authHdr })).json();
+    assert.equal(afterDismissJournal.total, beforeDismissJournal.total, "dismiss must not add a new mutation_journal batch");
+  } finally {
+    if (srv?.child) {
+      srv.child.kill();
+      await new Promise((r) => srv.child.once("exit", r));
+    }
+    try { engine?.close(); } catch {}
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
+  }
+});
+
+test("v2.1.0 fix(governance): journal pagination exceeds 100 batches without truncation", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lanxi-gov-105-"));
+  let engine = null;
+  let srv = null;
+  try {
+    engine = new LanxiEngine(tmpDir);
+    engine.writeMemory({
+      id: "pg_node",
+      layer: "knowledge",
+      title: "分页压力测试节点",
+      content: "用于构造 105 个事务日志批次。",
+      detectConflicts: false,
+    });
+    const row = engine.sqliteStore.getNodeById("pg_node");
+    const baseTs = 1700600000;
+    for (let i = 0; i < 105; i++) {
+      engine.journal.recordSnapshot(`batch_bulk_${String(i).padStart(3, "0")}`, "archive", row, null, baseTs + i);
+    }
+    assert.equal(engine.countJournalBatches(), 105);
+    engine.close();
+    engine = null;
+
+    srv = await startSidecar(tmpDir);
+    const rPage = await fetch(`${srv.baseUrl}/api/governance/journal?limit=20&offset=100`, {
+      headers: { "x-sidecar-token": srv.token },
+    });
+    assert.equal(rPage.status, 200);
+    const page = await rPage.json();
+    assert.equal(page.total, 105);
+    assert.equal(page.limit, 20);
+    assert.equal(page.offset, 100);
+    assert.equal(page.items.length, 5);
   } finally {
     if (srv?.child) {
       srv.child.kill();
