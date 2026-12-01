@@ -3762,50 +3762,56 @@
 })();
 </script>
 
-<script type="module">
-  import { initGovernanceConflicts } from "/assets/governance-conflicts.mjs";
-  import { initGovernanceJournal } from "/assets/governance-journal.mjs";
-  import { initGovernanceInspector } from "/assets/governance-inspector.mjs";
-
-  const bridge = {
-    api: (url, opts) => api(url, opts),
-    toast: (msg) => toast(msg),
-    fmtTime: (sec) => fmtTime(sec),
-    highlightConflictPair(nodeAId, nodeBId) {
-      highlightedConflictPair = { a: nodeAId, b: nodeBId };
-      if (currentView !== "starfield") {
-        switchView("starfield");
-      } else {
+<!-- LANXI_GOVERNANCE_BOOT -->
+<script>
+  (function bootGovernanceWorkbenches() {
+    const mods = window.__lanxiGovModules || {};
+    const bridge = {
+      api: (url, opts) => api(url, opts),
+      toast: (msg) => toast(msg),
+      fmtTime: (sec) => fmtTime(sec),
+      highlightConflictPair(nodeAId, nodeBId) {
+        highlightedConflictPair = { a: nodeAId, b: nodeBId };
+        if (currentView !== "starfield") {
+          switchView("starfield");
+        } else {
+          drawStarfield();
+        }
+      },
+      clearConflictHighlight() {
+        highlightedConflictPair = null;
+        if (currentView === "starfield") drawStarfield();
+      },
+      focusStarNode(nodeId) {
+        const pt = starPoints.find((p) => p.id === nodeId);
+        if (!pt) return false;
+        hoveredStarId = nodeId;
+        if (currentView !== "starfield") {
+          switchView("starfield");
+        }
+        cam.x = -pt.wx * cam.zoom;
+        cam.y = -pt.wy * cam.zoom;
         drawStarfield();
-      }
-    },
-    clearConflictHighlight() {
-      highlightedConflictPair = null;
-      if (currentView === "starfield") drawStarfield();
-    },
-    focusStarNode(nodeId) {
-      const pt = starPoints.find((p) => p.id === nodeId);
-      if (!pt) return false;
-      hoveredStarId = nodeId;
-      if (currentView !== "starfield") {
-        switchView("starfield");
-      }
-      cam.x = -pt.wx * cam.zoom;
-      cam.y = -pt.wy * cam.zoom;
-      drawStarfield();
-      return true;
-    },
-    async refreshStarfield() {
-      try {
-        await refreshAll();
-      } catch {}
-    },
-  };
+        return true;
+      },
+      async refreshStarfield() {
+        try {
+          await refreshAll();
+        } catch {}
+      },
+    };
 
-  window.__lanxiStarfieldBridge = bridge;
-  window.__lanxiGovernanceConflicts = initGovernanceConflicts(bridge);
-  window.__lanxiGovernanceJournal = initGovernanceJournal(bridge);
-  window.__lanxiGovernanceInspector = initGovernanceInspector(bridge);
+    window.__lanxiStarfieldBridge = bridge;
+    if (typeof mods.initGovernanceConflicts === "function") {
+      window.__lanxiGovernanceConflicts = mods.initGovernanceConflicts(bridge);
+    }
+    if (typeof mods.initGovernanceJournal === "function") {
+      window.__lanxiGovernanceJournal = mods.initGovernanceJournal(bridge);
+    }
+    if (typeof mods.initGovernanceInspector === "function") {
+      window.__lanxiGovernanceInspector = mods.initGovernanceInspector(bridge);
+    }
+  })();
 </script>
 
 </body>

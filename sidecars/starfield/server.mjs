@@ -154,6 +154,41 @@ function checkCsrf(req, port) {
   return { ok: true };
 }
 
+function injectGovernanceAssets(html) {
+  try {
+    const cssPath = path.join(ASSETS_DIR, "governance.css");
+    const cssText = fs.existsSync(cssPath) ? fs.readFileSync(cssPath, "utf8") : "";
+    const mods = [
+      { file: "governance-conflicts.mjs", fn: "initGovernanceConflicts" },
+      { file: "governance-journal.mjs", fn: "initGovernanceJournal" },
+      { file: "governance-inspector.mjs", fn: "initGovernanceInspector" },
+    ];
+    const jsParts = ["window.__lanxiGovModules = window.__lanxiGovModules || {};"];
+    for (const m of mods) {
+      const fp = path.join(ASSETS_DIR, m.file);
+      if (!fs.existsSync(fp)) continue;
+      const raw = fs.readFileSync(fp, "utf8")
+        .replace(/\bexport\s+function\s+/g, "function ")
+        .replace(/<\/script>/gi, "<\\/script>");
+      jsParts.push(`window.__lanxiGovModules.${m.fn} = (function(){\n${raw}\nreturn ${m.fn};\n})();`);
+    }
+    let out = html;
+    if (cssText && out.includes("</head>")) {
+      const safeCss = cssText.replace(/<\/style>/gi, "<\\/style>");
+      out = out.replace("</head>", `  <style data-gov-inline="governance.css">\n${safeCss}\n  </style>\n</head>`);
+    }
+    const bundleTag = `<script data-gov-inline="governance-bundle">\n${jsParts.join("\n")}\n</script>`;
+    if (out.includes("<!-- LANXI_GOVERNANCE_BOOT -->")) {
+      out = out.replace("<!-- LANXI_GOVERNANCE_BOOT -->", bundleTag);
+    } else if (out.includes("</body>")) {
+      out = out.replace("</body>", `${bundleTag}\n</body>`);
+    }
+    return out;
+  } catch {
+    return html;
+  }
+}
+
 function injectSessionTokenMeta(html, token) {
   const safeTok = String(token || "").replace(/["&<>]/g, "");
   const metaTag = `<meta name="lanxi-token" content="${safeTok}" />`;
@@ -177,8 +212,9 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "GET" && (pathname === "/" || pathname === "/index.html")) {
     const rawHtml = fs.readFileSync(HTML_PATH, "utf8");
+    const withGov = injectGovernanceAssets(rawHtml);
     const decorated = injectAzureOnboarding(
-      injectAzureUiKit(injectSidebarToggleWidget(rawHtml, "lanxi-memory"), "lanxi-memory"),
+      injectAzureUiKit(injectSidebarToggleWidget(withGov, "lanxi-memory"), "lanxi-memory"),
       "lanxi-memory",
       LANXI_ONBOARDING_GUIDE
     );

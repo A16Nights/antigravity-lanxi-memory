@@ -431,13 +431,16 @@ test("v2.1.0 fix(governance): journal pagination exceeds 100 batches without tru
     const rHtml = await fetch(`${srv.baseUrl}/`);
     assert.equal(rHtml.status, 200);
     const html = await rHtml.text();
-    assert.ok(html.includes('/assets/governance.css'), "index.html must load governance.css");
+    assert.ok(html.includes('data-gov-inline="governance.css"'), "index.html must inline governance.css for sidecar Webview compatibility");
     assert.ok(html.includes('id="gov-conflict-btn"'), "index.html must mount topbar conflict button");
     assert.ok(html.includes('id="gov-journal-btn"'), "index.html must mount topbar journal button");
     assert.ok(html.includes('id="gov-inspector-btn"'), "index.html must mount topbar inspector button");
-    assert.ok(html.includes('/assets/governance-conflicts.mjs'), "index.html must load governance-conflicts.mjs");
-    assert.ok(html.includes('/assets/governance-journal.mjs'), "index.html must load governance-journal.mjs");
-    assert.ok(html.includes('/assets/governance-inspector.mjs'), "index.html must load governance-inspector.mjs");
+    assert.ok(html.includes('data-gov-inline="governance-bundle"'), "index.html must inline governance ESM bundle for sidecar Webview compatibility");
+    assert.ok(html.includes("initGovernanceConflicts") && html.includes("initGovernanceJournal") && html.includes("initGovernanceInspector"));
+    const bundleMatch = /<script data-gov-inline="governance-bundle">([\s\S]*?)<\/script>/.exec(html);
+    assert.ok(bundleMatch, "inlined governance bundle script must be present");
+    // Validate syntax of the inlined JS bundle
+    assert.doesNotThrow(() => new Function(bundleMatch[1]), "inlined governance JS bundle must be syntactically valid");
 
     const rCss = await fetch(`${srv.baseUrl}/assets/governance.css`);
     assert.equal(rCss.status, 200);
