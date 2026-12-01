@@ -24,6 +24,12 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HTML_PATH = path.join(__dirname, "index.html");
+const ASSETS_DIR = path.join(__dirname, "assets");
+const ASSET_MIME = {
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+};
 const engine = new LanxiEngine();
 
 // Real-time observable organize job manager
@@ -181,6 +187,30 @@ const server = http.createServer(async (req, res) => {
       "Cache-Control": "no-store",
     });
     res.end(injectSessionTokenMeta(decorated, TOKEN));
+    return;
+  }
+
+  if (req.method === "GET" && pathname.startsWith("/assets/")) {
+    const relName = pathname.slice("/assets/".length);
+    if (!/^[a-zA-Z0-9._-]+\.(mjs|js|css)$/.test(relName)) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Not Found");
+      return;
+    }
+    const targetPath = path.resolve(ASSETS_DIR, relName);
+    const resolvedBase = path.resolve(ASSETS_DIR) + path.sep;
+    if (!targetPath.startsWith(resolvedBase) || !fs.existsSync(targetPath)) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Not Found");
+      return;
+    }
+    const ext = path.extname(relName).toLowerCase();
+    res.writeHead(200, {
+      "Content-Type": ASSET_MIME[ext] || "application/octet-stream",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    });
+    res.end(fs.readFileSync(targetPath, "utf8"));
     return;
   }
 

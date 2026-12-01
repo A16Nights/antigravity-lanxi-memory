@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>蓝汐 · 潮汐星海</title>
+  <link rel="stylesheet" href="/assets/governance.css" />
   <style>
     :root {
       --bg: #070d16;
@@ -701,6 +702,7 @@
       </div>
 
       <div class="row">
+        <button id="gov-conflict-btn" class="sm gov-conflict-pill" title="打开双向冲突裁决工作台">⚖ 冲突 <span id="gov-conflict-count" class="badge">0</span></button>
         <button id="theme-btn" class="sm" onclick="toggleTheme()">🌙 深海</button>
         <button class="sm" onclick="copyWebUrl()" title="复制浏览器全屏访问地址">全屏地址</button>
         <button class="primary sm" onclick="openWriteModal()">+ 刻录</button>
@@ -1394,6 +1396,7 @@
     let starOrbitFilter = "all";
     let starLabelMode = "auto";
     let hoveredStarId = null;
+    let highlightedConflictPair = null;
     let cam = { x: 0, y: 0, zoom: 1, dragging: false, lastX: 0, lastY: 0, moved: false };
 
     function api(url, opts = {}) {
@@ -1812,24 +1815,42 @@
         const a = posMap.get(e.source_id);
         const b = posMap.get(e.target_id);
         if (!a || !b) continue;
-        const isHighlighted = hoveredStarId && (e.source_id === hoveredStarId || e.target_id === hoveredStarId);
-        const dimmed = (!a.visibleByFilter && !b.visibleByFilter) || (hoveredStarId && !isHighlighted);
+        const isContradict = e.relation === "contradicts";
+        const isFocusedConflict = Boolean(
+          highlightedConflictPair &&
+          ((e.source_id === highlightedConflictPair.a && e.target_id === highlightedConflictPair.b) ||
+           (e.source_id === highlightedConflictPair.b && e.target_id === highlightedConflictPair.a))
+        );
+        const isHighlighted = isFocusedConflict || (hoveredStarId && (e.source_id === hoveredStarId || e.target_id === hoveredStarId));
+        const dimmed = !isFocusedConflict && ((!a.visibleByFilter && !b.visibleByFilter) || (hoveredStarId && !isHighlighted));
         ctx.save();
         ctx.beginPath();
+        if (isContradict && !isFocusedConflict) ctx.setLineDash([5, 4]);
         ctx.moveTo(a.sx, a.sy);
         ctx.lineTo(b.sx, b.sy);
-        ctx.strokeStyle = isHighlighted
-          ? "rgba(56, 189, 248, 0.88)"
-          : (dimmed ? "rgba(56, 189, 248, 0.08)" : "rgba(56, 189, 248, 0.32)");
-        ctx.lineWidth = isHighlighted ? 1.8 : 1.0;
+        if (isFocusedConflict) {
+          ctx.strokeStyle = "rgba(251, 113, 133, 0.96)";
+          ctx.lineWidth = 2.6;
+        } else if (isContradict) {
+          ctx.strokeStyle = dimmed ? "rgba(251, 113, 133, 0.16)" : "rgba(251, 113, 133, 0.68)";
+          ctx.lineWidth = isHighlighted ? 2.0 : 1.35;
+        } else {
+          ctx.strokeStyle = isHighlighted
+            ? "rgba(56, 189, 248, 0.88)"
+            : (dimmed ? "rgba(56, 189, 248, 0.08)" : "rgba(56, 189, 248, 0.32)");
+          ctx.lineWidth = isHighlighted ? 1.8 : 1.0;
+        }
         ctx.stroke();
-        if (isHighlighted && e.relation) {
+        ctx.setLineDash([]);
+        if ((isHighlighted || isFocusedConflict) && e.relation) {
           const mx = (a.sx + b.sx) / 2;
           const my = (a.sy + b.sy) / 2;
-          ctx.font = "10px sans-serif";
-          ctx.fillStyle = isLight ? "rgba(14, 116, 144, 0.92)" : "rgba(125, 211, 252, 0.95)";
+          ctx.font = isFocusedConflict ? "bold 11px sans-serif" : "10px sans-serif";
+          ctx.fillStyle = isContradict
+            ? "rgba(251, 113, 133, 0.98)"
+            : (isLight ? "rgba(14, 116, 144, 0.92)" : "rgba(125, 211, 252, 0.95)");
           ctx.textAlign = "center";
-          ctx.fillText(String(e.relation), mx, my - 4);
+          ctx.fillText(isFocusedConflict ? `⚡ ${e.relation}` : String(e.relation), mx, my - 4);
           ctx.textAlign = "left";
         }
         ctx.restore();
@@ -1850,15 +1871,23 @@
         const { sx, sy, r, visibleByFilter, p } = item;
         if (sx < -40 || sx > w + 40 || sy < -40 || sy > h + 40) continue;
         const isHovered = p.id === hoveredStarId;
+        const isConflictFocus = Boolean(
+          highlightedConflictPair && (p.id === highlightedConflictPair.a || p.id === highlightedConflictPair.b)
+        );
         const isNeighbor = hoveredStarId && neighborSet.has(p.id);
-        const alpha = !visibleByFilter
-          ? 0.14
-          : (hoveredStarId ? (isHovered || isNeighbor ? 1 : 0.24) : 0.92);
+        const alpha = isConflictFocus
+          ? 1
+          : (!visibleByFilter ? 0.14 : (hoveredStarId ? (isHovered || isNeighbor ? 1 : 0.24) : 0.92));
 
         ctx.save();
         ctx.globalAlpha = alpha;
 
-        if (isHovered || (p.protected && visibleByFilter && !hoveredStarId)) {
+        if (isConflictFocus) {
+          ctx.beginPath();
+          ctx.arc(sx, sy, r + 7, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(251, 113, 133, 0.28)";
+          ctx.fill();
+        } else if (isHovered || (p.protected && visibleByFilter && !hoveredStarId)) {
           ctx.beginPath();
           ctx.arc(sx, sy, r + (isHovered ? 6 : 3.2), 0, Math.PI * 2);
           ctx.fillStyle = isHovered ? "rgba(56, 189, 248, 0.28)" : "rgba(129, 140, 248, 0.16)";
@@ -1866,13 +1895,13 @@
         }
 
         ctx.beginPath();
-        ctx.arc(sx, sy, isHovered ? r * 1.18 : r, 0, Math.PI * 2);
+        ctx.arc(sx, sy, (isHovered || isConflictFocus) ? r * 1.18 : r, 0, Math.PI * 2);
         ctx.fillStyle = colors[p.layer] || "#38bdf8";
         ctx.fill();
 
-        if (p.protected || isHovered) {
-          ctx.strokeStyle = isHovered ? "#ffffff" : (isLight ? "#0f2136" : "rgba(224, 242, 254, 0.85)");
-          ctx.lineWidth = isHovered ? 2 : 1.25;
+        if (p.protected || isHovered || isConflictFocus) {
+          ctx.strokeStyle = isConflictFocus ? "#fb7185" : (isHovered ? "#ffffff" : (isLight ? "#0f2136" : "rgba(224, 242, 254, 0.85)"));
+          ctx.lineWidth = (isHovered || isConflictFocus) ? 2.2 : 1.25;
           ctx.stroke();
         }
         ctx.restore();
@@ -3729,6 +3758,36 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
 })();
+</script>
+
+<script type="module">
+  import { initGovernanceConflicts } from "/assets/governance-conflicts.mjs";
+
+  const bridge = {
+    api: (url, opts) => api(url, opts),
+    toast: (msg) => toast(msg),
+    fmtTime: (sec) => fmtTime(sec),
+    highlightConflictPair(nodeAId, nodeBId) {
+      highlightedConflictPair = { a: nodeAId, b: nodeBId };
+      if (currentView !== "starfield") {
+        switchView("starfield");
+      } else {
+        drawStarfield();
+      }
+    },
+    clearConflictHighlight() {
+      highlightedConflictPair = null;
+      if (currentView === "starfield") drawStarfield();
+    },
+    async refreshStarfield() {
+      try {
+        await refreshAll();
+      } catch {}
+    },
+  };
+
+  window.__lanxiStarfieldBridge = bridge;
+  window.__lanxiGovernanceConflicts = initGovernanceConflicts(bridge);
 </script>
 
 </body>

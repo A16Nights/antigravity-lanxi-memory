@@ -356,6 +356,30 @@ test("v2.1.0 fix(governance): journal pagination exceeds 100 batches without tru
     assert.equal(page.limit, 20);
     assert.equal(page.offset, 100);
     assert.equal(page.items.length, 5);
+
+    // Commit 2: /assets/* static asset serving, traversal guard, and zero-innerHTML XSS hygiene
+    const rHtml = await fetch(`${srv.baseUrl}/`);
+    assert.equal(rHtml.status, 200);
+    const html = await rHtml.text();
+    assert.ok(html.includes('/assets/governance.css'), "index.html must load governance.css");
+    assert.ok(html.includes('id="gov-conflict-btn"'), "index.html must mount topbar conflict button");
+    assert.ok(html.includes('/assets/governance-conflicts.mjs'), "index.html must load governance-conflicts.mjs");
+
+    const rCss = await fetch(`${srv.baseUrl}/assets/governance.css`);
+    assert.equal(rCss.status, 200);
+    assert.match(rCss.headers.get("content-type") || "", /text\/css/i);
+    assert.equal(rCss.headers.get("x-content-type-options"), "nosniff");
+
+    const rJs = await fetch(`${srv.baseUrl}/assets/governance-conflicts.mjs`);
+    assert.equal(rJs.status, 200);
+    assert.match(rJs.headers.get("content-type") || "", /javascript/i);
+    const jsSource = await rJs.text();
+    assert.equal(/\b(innerHTML|outerHTML|insertAdjacentHTML)\b/.test(jsSource), false, "governance-conflicts.mjs must never use unsafe HTML sinks");
+
+    const rTrav1 = await fetch(`${srv.baseUrl}/assets/..%2Fserver.mjs`);
+    assert.equal(rTrav1.status, 404);
+    const rTrav2 = await fetch(`${srv.baseUrl}/assets/sidecar.json`);
+    assert.equal(rTrav2.status, 404);
   } finally {
     if (srv?.child) {
       srv.child.kill();
