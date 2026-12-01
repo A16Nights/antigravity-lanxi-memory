@@ -1298,6 +1298,12 @@
 
         <div id="org-opts-audit" class="row hidden" style="flex-wrap:wrap;gap:8px;">
           <label class="row" style="gap:4px;font-size:12px;">
+            <span class="muted">限定项目</span>
+            <select id="org-audit-project" style="width:auto;max-width:190px;">
+              <option value="">全部项目</option>
+            </select>
+          </label>
+          <label class="row" style="gap:4px;font-size:12px;">
             <span class="muted">体检相似组数</span>
             <select id="org-audit-clusters" style="width:auto;">
               <option value="6">前 6 组</option>
@@ -2801,10 +2807,36 @@
       }
     }
 
+    async function loadAuditProjectOptions() {
+      const sel = document.getElementById("org-audit-project");
+      if (!sel) return;
+      const prev = sel.value || "";
+      try {
+        const data = await api("/api/briefing");
+        const projects = Array.isArray(data?.projects) ? data.projects : [];
+        sel.textContent = "";
+        const allOpt = document.createElement("option");
+        allOpt.value = "";
+        allOpt.textContent = "全部项目";
+        sel.appendChild(allOpt);
+        for (const p of projects) {
+          if (!p?.project) continue;
+          const opt = document.createElement("option");
+          opt.value = p.project;
+          opt.textContent = p.count ? `${p.project} (${p.count})` : p.project;
+          sel.appendChild(opt);
+        }
+        if (prev && [...sel.options].some((o) => o.value === prev)) {
+          sel.value = prev;
+        }
+      } catch {}
+    }
+
     async function openOrganizeModal(viewOnly = false, preferredType = null) {
       document.getElementById("organize-modal").classList.remove("hidden");
       organizeViewingId = "__live__";
       if (preferredType) setOrganizeTaskType(preferredType);
+      loadAuditProjectOptions();
       await loadOrganizeStatus().catch(() => {});
       updateOrganizeFloatPill();
       if (!viewOnly && organizeLiveJob && organizeLiveJob.status === "running") {
@@ -2828,9 +2860,11 @@
       let payload;
       if (!useSelected && organizeTaskType === "audit") {
         const rawClusters = parseInt(document.getElementById("org-audit-clusters")?.value ?? "12", 10);
+        const auditProject = document.getElementById("org-audit-project")?.value || "";
         payload = {
           taskType: "audit",
           maxClusters: Number.isNaN(rawClusters) ? 12 : rawClusters,
+          project: auditProject,
           dryRun: Boolean(document.getElementById("org-audit-dry-run")?.checked),
         };
       } else {
