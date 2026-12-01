@@ -159,6 +159,29 @@ test("conflict-resolver: contradicts writes bidirectional edges & [conflict] tag
         refineRes.conflictActions.some((a) => a.relation === "refines" && a.targetId === "retry_rule_base")
     );
     assert.equal(engine.sqliteStore.getNodeById("retry_rule_base").superseded_by, null);
+
+    // False-positive guard: two consistent multi-clause operational docs with "不得" + inline code `canSleepNow=true` must NOT trigger contradicts
+    engine.writeMemory({
+      id: "qq_rule_a",
+      layer: "knowledge",
+      title: "QQ 群消息唤醒与静默收尾标准流程",
+      content: "1. 收尾禁止走捷径：严禁用原生 `schedule` 定时器代替等待。\n2. 阻塞等待：直接调用 `qq_wait_for_messages`。",
+      importance: 0.75,
+      importanceSource: "confirmed",
+      detectConflicts: false,
+    });
+    const noConflictRes = engine.writeMemory({
+      id: "qq_rule_b",
+      layer: "knowledge",
+      title: "QQ 群回合收尾与静默等待规范",
+      content: "收到 QQ 提醒时必须执行收尾流程；不得用原生 `schedule` 定时器代替等待。\n等待至群内连续安静满 3 分钟（返回 `canSleepNow=true`）。",
+      importance: 0.75,
+      importanceSource: "confirmed",
+    });
+    const falseContra = (noConflictRes.conflictActions || []).some(
+      (a) => a.relation === "contradicts" && a.targetId === "qq_rule_a"
+    );
+    assert.equal(falseContra, false, "consistent rules with '不得' and inline code booleans must not falsely trigger contradicts");
   } finally {
     try { engine?.close(); } catch {}
     fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
