@@ -340,21 +340,31 @@
   flex-wrap: wrap;
 }
 
+button.gov-filter-pill,
 .gov-filter-pill {
-  padding: 4px 10px;
+  padding: 4px 11px !important;
   font-size: 11.5px;
-  border-radius: 999px;
-  background: var(--card-2);
-  border: 1px solid var(--border);
-  color: var(--muted);
+  border-radius: 999px !important;
+  background: var(--card-2) !important;
+  border: 1px solid var(--border-hi) !important;
+  color: var(--muted) !important;
   cursor: pointer;
+  transition: all 0.16s ease;
 }
 
+button.gov-filter-pill:hover,
+.gov-filter-pill:hover {
+  color: var(--text) !important;
+  border-color: var(--cyan) !important;
+}
+
+button.gov-filter-pill.active,
 .gov-filter-pill.active {
-  background: rgba(56, 189, 248, 0.18);
-  border-color: var(--cyan);
-  color: var(--text);
-  font-weight: 600;
+  background: var(--neko-grad, linear-gradient(135deg, #2563eb 0%, #3b82f6 58%, #7c3aed 100%)) !important;
+  border-color: rgba(147, 197, 253, 0.95) !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  box-shadow: 0 0 0 1px rgba(147, 197, 253, 0.35), 0 4px 14px rgba(59, 130, 246, 0.38) !important;
 }
 
 .gov-check-label {

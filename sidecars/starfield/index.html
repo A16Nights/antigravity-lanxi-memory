@@ -1137,6 +1137,9 @@
         <div class="muted" style="font-size:12px;">
           💡 <b>三步上手</b>：① 点上方「从苍蓝协奏台一键导入」或手动填好地址/模型/密钥 → ② 把对应卡片右上角开关点成<b>开启</b> → ③ 点右上角<b>保存设置</b>，再点<b>测试是否连通</b>即可。
         </div>
+        <div class="muted" style="font-size:11.5px;line-height:1.55;padding:8px 10px;border-radius:8px;background:rgba(56,189,248,0.06);border:1px solid var(--border);">
+          ℹ️ <b>关于 Antigravity 内部模型</b>：插件的独立后台进程（Sidecar / Stop Hook）受限于宿主安全边界，无法直接调用 Antigravity 内部模型，因此<b>后台无人值守整理与定时体检</b>需配置外部 OpenAI 兼容模型；若不想配置外部 API Key，可在「🩺 体检过时知识」弹窗点击<b>「📋 复制给 Antigravity 内部模型执行」</b>，把离线预筛出的相似知识组直接交给当前对话里的内部模型免费代劳。
+        </div>
         <div id="ai-test-result" class="muted"></div>
       </div>
     </section>
@@ -1345,6 +1348,7 @@
             <input type="checkbox" id="org-audit-dry-run" style="width:auto;" />
             <span>仅生成体检建议（关闭则自动采纳）</span>
           </label>
+          <button type="button" class="sm ai-btn" id="btn-copy-audit-for-agy" onclick="copyAuditPromptForAntigravity()" title="无需外部 API Key：将当前项目离线预筛出的相似知识组复制为提示词，粘贴到 Antigravity 对话里由内部模型直接合并整理">📋 复制给 Antigravity 内部模型执行</button>
         </div>
 
         <div class="row">
@@ -2432,7 +2436,7 @@
       const allBtn = document.createElement("button");
       allBtn.type = "button";
       allBtn.className = "gov-filter-pill" + (isAll ? " active" : "");
-      allBtn.textContent = "✦ 全部项目（一键全选）";
+      allBtn.textContent = (isAll ? "✓ " : "") + "✦ 全部项目（一键全选）";
       allBtn.addEventListener("click", async () => {
         await api("/api/settings", { method: "POST", body: JSON.stringify({ [configKey]: [] }) });
         if (overview?.config) overview.config[configKey] = [];
@@ -2451,7 +2455,7 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "gov-filter-pill" + (active ? " active" : "");
-        btn.textContent = projName;
+        btn.textContent = (active ? "✓ " : "") + projName;
         btn.addEventListener("click", async () => {
           let next;
           if (isAll) {
@@ -2918,7 +2922,10 @@
 
     let _auditPreviewSeq = 0;
 
+    let _lastAuditPreviewData = null;
+
     function updateAuditPreviewBadge(data) {
+      _lastAuditPreviewData = data || null;
       const badge = document.getElementById("org-audit-preview-badge");
       if (!badge || !data) return;
       const scanned = Number(data.totalScanned || 0);
@@ -2930,6 +2937,50 @@
       } else {
         badge.textContent = `可体检 ${scanned} 条知识 · 暂无疑似重复`;
         badge.className = "badge b-structural";
+      }
+    }
+
+    async function copyAuditPromptForAntigravity() {
+      const sel = document.getElementById("org-audit-project");
+      const project = sel ? (sel.value || "") : "";
+      const rawMax = parseInt(document.getElementById("org-audit-clusters")?.value ?? "12", 10);
+      const limit = rawMax > 0 ? rawMax : 24;
+      try {
+        const qs = project ? `?project=${encodeURIComponent(project)}` : "";
+        const data = await api(`/api/organize/audit-preview${qs}`);
+        updateAuditPreviewBadge(data);
+        const clusters = (Array.isArray(data?.clusters) ? data.clusters : []).slice(0, limit);
+        if (clusters.length === 0) {
+          toast("当前筛选范围内暂无疑似重复知识组，无需整理");
+          return;
+        }
+        const scopeLabel = project ? `项目「${project}」` : "全部项目";
+        const lines = [
+          `请使用 lanxi-memory MCP 工具帮我执行以下「${scopeLabel}」的蓝汐知识库去重与合并体检（共 ${clusters.length} 组疑似重复，无需外部 API Key）：`,
+          `执行要求：逐组调用 cg_read 阅读各节点全文；如确属重复或新旧迭代，请将最完整的结论合并写入主保留节点（cg_update），并对被取代的旧节点建立 supersedes/merged_from 边（cg_link）后安全归档（cg_forget，保留快照随时可回滚）；如内容互补则保留不动。`,
+          "",
+        ];
+        for (const c of clusters) {
+          lines.push(`### 第 ${c.index} 组：${c.label}（相似度 ${Math.round((c.avgScore || 0) * 100)}%）`);
+          for (const n of c.nodes || []) {
+            lines.push(`- \`${n.id}\` [${n.layer}] ${n.title}`);
+          }
+          lines.push("");
+        }
+        const promptText = lines.join("\n").trim();
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(promptText);
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = promptText;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          ta.remove();
+        }
+        toast(`已复制 ${clusters.length} 组离线预筛任务！直接粘贴发给 Antigravity 内部模型即可执行`);
+      } catch (err) {
+        toast("生成并复制失败：" + (err?.message || err));
       }
     }
 

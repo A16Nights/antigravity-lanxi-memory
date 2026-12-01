@@ -82,24 +82,29 @@ export const LANXI_ONBOARDING_GUIDE = {
     {
       icon: "⚙",
       navTitle: "潮汐维护与 AI 整理",
-      title: "定期潮汐衰减、AI 语义归并与外部导入",
-      desc: "在「潮汐维护」可一键执行遗忘曲线维护、用外部模型智能整合零散情景笔记，或导入 Obsidian / Markdown 笔记库。",
+      title: "定期潮汐衰减、后台自动体检与按项目定向整理",
+      desc: "在「潮汐维护」可一键执行遗忘曲线维护、配置后台自动整理与自动知识体检（支持胶囊多选独立项目），也可零 API Key 一键复制离线预筛组交给 Antigravity 内部模型整理。",
       spotlight: {
         clickBefore: '.seg-btn[data-view="maintain"]',
         selector: "#view-maintain",
         buttonText: "定位潮汐维护",
-        hint: "角标提示待维护数量；可按需配置语义检索模型、AI 归并整理与笔记库导入"
+        hint: "支持按项目定向体检、后台自动整理/体检项目胶囊筛选，以及外部模型或 Antigravity 内部模型协作"
       },
       items: [
         {
-          icon: "🌊",
-          title: "自然遗忘，越用越清晰",
-          text: "长期不再触碰的低权重零碎记录会随时间自然退潮归档，保持召回精准不臃肿。"
+          icon: "🩺",
+          title: "按项目定向体检 & 后台自动巡检",
+          text: "体检弹窗支持限定项目并实时预览疑似重复组数；自动化策略支持用胶囊按钮自由勾选需要自动整理/体检的项目。"
+        },
+        {
+          icon: "🤖",
+          title: "零外部 Key 也能用 Antigravity 内部模型",
+          text: "后台无人值守需外部 OpenAI 兼容模型；不想配外部 Key 时，点「复制给 Antigravity 内部模型执行」即可由当前对话免费代劳。"
         },
         {
           icon: "📚",
           title: "兼容导入 Markdown Vault",
-          text: "支持把现有 Markdown 文件夹快速导入认知图谱，所有数据 100% 留在本地。"
+          text: "支持把现有 Markdown / Obsidian 文件夹快速导入认知图谱，所有数据 100% 留在本地。"
         }
       ],
       tip: "长期维护建议定期查看待晋升候选，把高价值经验沉淀为 knowledge / structural。"
