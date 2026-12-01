@@ -50,6 +50,8 @@ const TOOLS = [
         strictProject: { type: "boolean", description: "为 true 时严格只返回匹配 project 的记忆，默认 false" },
         limit: { type: "integer", description: "返回条数，默认 8" },
         includeExpired: { type: "boolean", description: "是否包含已过期记忆，默认 false" },
+        includeHistorical: { type: "boolean", description: "是否包含已被新记忆取代的历史节点（superseded_by 非空），默认 false" },
+        asOf: { type: "number", description: "可选双时态时间旅行时间戳（Unix 秒），仅返回该时间点有效的记忆快照" },
         detailLevel: { type: "string", enum: ["l0", "l1", "l2"], description: "渐进加载粒度：l0（仅索引摘要）、l1（结构概览+1-hop关联，默认）、l2（含完整正文）" },
         debug: { type: "boolean", description: "可选：返回各 RRF 检索通道名次与分值诊断信息" }
       }
