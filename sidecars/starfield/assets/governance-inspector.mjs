@@ -310,7 +310,10 @@ export function initGovernanceInspector(bridge) {
   async function runDebugRecall() {
     const query = queryInput.value.trim();
     if (!query) {
-      state.error = null;
+      if (state.error) {
+        state.error = null;
+        renderResults();
+      }
       toast("请输入检索词");
       queryInput.focus();
       return;
@@ -380,7 +383,8 @@ export function initGovernanceInspector(bridge) {
   clearAsOfBtn.addEventListener("click", () => {
     asOfInput.value = "";
     state.asOfSec = null;
-    if (state.hasRun) runDebugRecall();
+    if (state.hasRun && queryInput.value.trim()) runDebugRecall();
+    else updateStatusBar();
   });
   limitSelect.addEventListener("change", () => {
     if (state.hasRun && queryInput.value.trim()) runDebugRecall();
