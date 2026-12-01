@@ -586,6 +586,22 @@
       gap: 10px;
     }
     .kv-row:last-child { border-bottom: none; }
+    .kv-row.sub-setting {
+      margin-left: 8px;
+      padding-left: 12px;
+      border-left: 2px solid var(--border);
+      transition: opacity 0.18s ease, filter 0.18s ease;
+    }
+    .kv-row.sub-setting.is-disabled {
+      opacity: 0.44;
+      filter: grayscale(0.45);
+      cursor: not-allowed;
+    }
+    .kv-row.sub-setting.is-disabled select,
+    .kv-row.sub-setting.is-disabled button,
+    .kv-row.sub-setting.is-disabled .toggle-btn {
+      pointer-events: none;
+    }
     .toggle-btn[role="switch"] {
       position: relative;
       display: inline-flex;
@@ -937,7 +953,7 @@
             <span>开场锚点唤醒（SessionStart Hook）</span>
             <span id="tog-session-start" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" onclick="toggleFlag('autoSessionStart')"></span>
           </div>
-          <div class="kv-row">
+          <div id="row-briefing" class="kv-row sub-setting" data-parent-label="开场锚点唤醒（SessionStart Hook）">
             <span>开场项目活地图（Project Briefing）</span>
             <span id="tog-briefing" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" onclick="toggleFlag('projectBriefing')"></span>
           </div>
@@ -945,7 +961,7 @@
             <span>每轮自动硬塞召回（PreInvocation Hook）</span>
             <span id="tog-recall" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" onclick="toggleFlag('autoRecall')"></span>
           </div>
-          <div class="kv-row">
+          <div id="row-strictness" class="kv-row sub-setting" data-parent-label="每轮自动硬塞召回（PreInvocation Hook）">
             <span>自动召回匹配门槛</span>
             <select id="sel-strictness" style="width:auto;" onchange="changeStrictness(this.value)">
               <option value="strict">严格防噪 (strict · 多词共现)</option>
@@ -961,7 +977,7 @@
             <span>后台自动整理情景（需开启聊天模型）</span>
             <span id="tog-auto-org" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" onclick="toggleFlag('autoOrganize')"></span>
           </div>
-          <div class="kv-row">
+          <div id="row-auto-org-th" class="kv-row sub-setting" data-parent-label="后台自动整理情景">
             <span>后台自动整理触发阈值</span>
             <select id="sel-auto-org-th" style="width:auto;" onchange="changeAutoOrgThreshold(this.value)">
               <option value="10">每累计满 10 条未整理情景</option>
@@ -970,7 +986,7 @@
               <option value="40">每累计满 40 条未整理情景</option>
             </select>
           </div>
-          <div class="kv-row" style="flex-direction:column;align-items:flex-start;gap:6px;">
+          <div id="row-auto-org-proj" class="kv-row sub-setting" data-parent-label="后台自动整理情景" style="flex-direction:column;align-items:flex-start;gap:6px;">
             <span class="muted">自动整理项目范围（可多选独立项目，或一键全选全部项目）</span>
             <div id="auto-org-proj-pills" class="gov-filter-pills"></div>
           </div>
@@ -978,7 +994,7 @@
             <span>后台自动知识体检（需开启聊天模型）</span>
             <span id="tog-auto-audit" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" onclick="toggleFlag('autoKnowledgeAudit')"></span>
           </div>
-          <div class="kv-row">
+          <div id="row-auto-audit-int" class="kv-row sub-setting" data-parent-label="后台自动知识体检">
             <span>后台自动体检周期</span>
             <select id="sel-auto-audit-int" style="width:auto;" onchange="changeAutoAuditInterval(this.value)">
               <option value="12">每 12 小时最多 1 次</option>
@@ -987,14 +1003,14 @@
               <option value="168">每 7 天最多 1 次</option>
             </select>
           </div>
-          <div class="kv-row">
+          <div id="row-auto-audit-mode" class="kv-row sub-setting" data-parent-label="后台自动知识体检">
             <span>后台自动体检模式</span>
             <select id="sel-auto-audit-mode" style="width:auto;" onchange="changeAutoAuditMode(this.value)">
               <option value="dry">仅生成体检建议（更安全 · 推荐）</option>
               <option value="apply">自动采纳合并与软归档</option>
             </select>
           </div>
-          <div class="kv-row" style="flex-direction:column;align-items:flex-start;gap:6px;">
+          <div id="row-auto-audit-proj" class="kv-row sub-setting" data-parent-label="后台自动知识体检" style="flex-direction:column;align-items:flex-start;gap:6px;">
             <span class="muted">自动体检项目范围（可多选独立项目，或一键全选全部项目）</span>
             <div id="auto-audit-proj-pills" class="gov-filter-pills"></div>
           </div>
@@ -1556,6 +1572,7 @@
       if (selAuditInt) selAuditInt.value = String(cfg.autoKnowledgeAuditIntervalHours || 24);
       const selAuditMode = document.getElementById("sel-auto-audit-mode");
       if (selAuditMode) selAuditMode.value = cfg.autoKnowledgeAuditDryRun === false ? "apply" : "dry";
+      syncDependentSettingsUi(cfg);
       renderAutoProjectPills(cfg);
       setToggle("tog-rem", (cfg.turnReminderInterval ?? 10) > 0, (cfg.turnReminderInterval ?? 10) > 0 ? `每 ${cfg.turnReminderInterval} 轮` : "关闭");
       document.getElementById("sel-decay").value = cfg.decayModel || "power_law";
@@ -2490,6 +2507,41 @@
       } catch {}
       renderProjectPillGroup("auto-org-proj-pills", "autoOrganizeProjects", cfg?.autoOrganizeProjects || [], _cachedAutoProjects);
       renderProjectPillGroup("auto-audit-proj-pills", "autoKnowledgeAuditProjects", cfg?.autoKnowledgeAuditProjects || [], _cachedAutoProjects);
+      syncDependentSettingsUi(cfg || overview?.config || {});
+    }
+
+    function setSubSettingRowState(rowId, enabled) {
+      const row = document.getElementById(rowId);
+      if (!row) return;
+      row.classList.toggle("is-disabled", !enabled);
+      row.setAttribute("aria-disabled", enabled ? "false" : "true");
+      const parentLabel = row.getAttribute("data-parent-label") || "上方对应开关";
+      if (!enabled) {
+        row.title = `需先开启「${parentLabel}」才会生效`;
+      } else {
+        row.removeAttribute("title");
+      }
+      row.querySelectorAll("select, button, input").forEach((ctrl) => {
+        ctrl.disabled = !enabled;
+      });
+      row.querySelectorAll(".toggle-btn").forEach((tog) => {
+        tog.setAttribute("aria-disabled", enabled ? "false" : "true");
+        tog.tabIndex = enabled ? 0 : -1;
+      });
+    }
+
+    function syncDependentSettingsUi(cfg = {}) {
+      const sessionStartOn = cfg.autoSessionStart !== false;
+      const autoRecallOn = Boolean(cfg.autoRecall);
+      const autoOrgOn = Boolean(cfg.autoOrganize);
+      const autoAuditOn = Boolean(cfg.autoKnowledgeAudit);
+      setSubSettingRowState("row-briefing", sessionStartOn);
+      setSubSettingRowState("row-strictness", autoRecallOn);
+      setSubSettingRowState("row-auto-org-th", autoOrgOn);
+      setSubSettingRowState("row-auto-org-proj", autoOrgOn);
+      setSubSettingRowState("row-auto-audit-int", autoAuditOn);
+      setSubSettingRowState("row-auto-audit-mode", autoAuditOn);
+      setSubSettingRowState("row-auto-audit-proj", autoAuditOn);
     }
 
     // Observable Organizer Window
