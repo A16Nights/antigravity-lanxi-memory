@@ -69,10 +69,9 @@ export function acquireOrganizeLock(lockPath, { staleMs = STALE_LOCK_MS, now = D
     fs.renameSync(lockPath, stalePath);
   } catch (err) {
     if (err && err.code === "ENOENT") {
-      // Another process already reclaimed the stale lock
-    } else {
       return { acquired: false, reason: "reclaim_race_lost" };
     }
+    return { acquired: false, reason: "reclaim_failed" };
   }
   try {
     if (fs.existsSync(stalePath)) fs.unlinkSync(stalePath);

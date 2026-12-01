@@ -1,0 +1,66 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DEFAULT_CONFIG } from "../lib/engine-utils.mjs";
+import { SqliteStore } from "../lib/store-sqlite.mjs";
+import { RetrievalEngine } from "../lib/retrieval.mjs";
+
+function seedNode(store, { id, layer = "knowledge", title, body, verification_state = "unverified" }) {
+  const ts = Date.now() / 1000;
+  const node = {
+    id, layer, title, body, tags_json: "[]", aliases_json: "[]",
+    importance: 0.8, protected: 1, confidence: 0.8, lifecycle_state: "active",
+    verification_state, access_count: 0, last_access: ts, created_at: ts, updated_at: ts,
+    valid_from: null, valid_until: null, session_id: null, role: "assistant",
+    source: "test", file_path: `/tmp/${id}.md`, content_hash: `h_${id}`, extra_json: "{}",
+  };
+  store.stmtUpsertNode.run(
+    node.id, node.layer, node.title, node.body, node.tags_json, node.aliases_json,
+    node.importance, node.protected, node.confidence, node.lifecycle_state,
+    node.verification_state, node.access_count, node.last_access, node.created_at, node.updated_at,
+    node.valid_from, node.valid_until, node.session_id, node.role, node.source, node.file_path,
+    node.content_hash, node.extra_json
+  );
+  store.upsertFtsForNode(node);
+}
+
+test("retrieval: strictness tiers, bidirectional conflict/supersedes alerts, and hybrid fallback", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lanxi-ret-"));
+  let store = null;
+  try {
+    store = new SqliteStore(path.join(tmpDir, "index.sqlite"));
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    const retrieval = new RetrievalEngine({
+      sqliteStore: store,
+      getConfig: () => cfg,
+      loadConfig: () => cfg,
+    });
+
+    seedNode(store, { id: "r_old", title: "网关超时配置", body: "旧版网关默认超时 3000ms。", verification_state: "doubted" });
+    seedNode(store, { id: "r_contra", title: "网关并发策略", body: "建议网关超时调整为 8000ms。" });
+    seedNode(store, { id: "r_new", title: "新版网关超时", body: "统一使用 5000ms 超时。" });
+
+    const ts = Date.now() / 1000;
+    store.stmtUpsertEdge.run("r_contra", "r_old", "contradicts", 1.0, ts);
+    store.stmtUpsertEdge.run("r_new", "r_old", "supersedes", 1.0, ts);
+
+    // strict requires >= 2 core terms; single short term returns []
+    assert.equal(retrieval.recall({ query: "网关", strictness: "strict", allowFallback: false }).length, 0);
+    // balanced/loose returns matching nodes
+    const hits = retrieval.recall({ query: "网关超时配置", strictness: "balanced", touch: false });
+    const oldHit = hits.find((h) => h.id === "r_old");
+    assert.ok(oldHit);
+    assert.ok(oldHit.alerts.some((a) => a.includes("doubted")));
+    assert.ok(oldHit.alerts.some((a) => a.includes("存在冲突记忆") && a.includes("r_contra")));
+    assert.ok(oldHit.alerts.some((a) => a.includes("已被新记忆取代") && a.includes("r_new")));
+
+    // recallHybrid with embedding disabled reuses ftsResults cleanly
+    const hyb = await retrieval.recallHybrid({ query: "网关超时配置", limit: 3, touch: false });
+    assert.ok(hyb.length >= 1);
+  } finally {
+    try { store?.close(); } catch {}
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
+  }
+});

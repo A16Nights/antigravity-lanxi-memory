@@ -14,7 +14,7 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "test": "node --test tests/lanxi.test.mjs",
+    "test": "node --test tests/*.test.mjs",
     "start": "node mcp-server.mjs"
   },
   "keywords": [
