@@ -193,6 +193,25 @@ test("retrieval: strictness tiers, bidirectional conflict/supersedes alerts, and
     } finally {
       await new Promise((r) => mockEmbSrv.close(r));
     }
+
+    // Read-only future schema downgrade: default recall({ touch: true }) must still return results without throwing
+    const roDbPath = store.dbPath;
+    store.db.exec("PRAGMA user_version = 99");
+    store.close();
+    const origWarn = console.warn;
+    console.warn = () => {};
+    try {
+      store = new SqliteStore(roDbPath);
+    } finally {
+      console.warn = origWarn;
+    }
+    const roRetrieval = new RetrievalEngine({
+      sqliteStore: store,
+      getConfig: () => ({ ...DEFAULT_CONFIG }),
+      loadConfig: () => ({ ...DEFAULT_CONFIG }),
+    });
+    const roHits = roRetrieval.recall({ query: "主控节点", limit: 3, touch: true });
+    assert.ok(roHits.length >= 1, "read-only downgraded DB must still serve recall({ touch: true }) cleanly");
   } finally {
     try { store?.close(); } catch {}
     fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });

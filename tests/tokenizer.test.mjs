@@ -26,3 +26,14 @@ test("tokenizer: camelCase, snake_case, and single-char CJK handling", () => {
 
   assert.deepEqual(extractShortCjkTerms("蓝汐"), ["蓝汐"]);
 });
+
+test("tokenizer: repeated template headings are frequency-capped while retaining BM25 TF and tail keywords", () => {
+  const repeated = "每日例行巡检报告模板：".repeat(200);
+  const fullText = `${repeated} 独特尾部熔断信号`;
+  const indexed = tokenizeForFts(fullText, 2500);
+  const parts = indexed.split(" ").filter(Boolean);
+  const templateCount = parts.filter((t) => t === "巡检").length;
+  assert.ok(templateCount >= 2 && templateCount <= 3, `expected capped TF in [2,3], got ${templateCount}`);
+  assert.ok(indexed.includes("熔断"), "tail keyword must survive after repeated template headings");
+  assert.ok(indexed.includes("信号"), "tail keyword must survive after repeated template headings");
+});

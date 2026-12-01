@@ -109,3 +109,17 @@ test("kv-inject: code-point comparator is deterministic and locale-independent",
   assert.deepEqual(stableOrder, ["A-1", "a-1", "a_1", "b-1"]);
   assert.deepEqual(canonicalOrder, ["A-1", "a-1", "a_1", "b-1"]);
 });
+
+test("kv-inject: extHits-only tight budget dynamically sizes preview instead of hard 24-char truncation", () => {
+  const longPreview = "这是一段用于验证外部文档在紧预算模式下动态计算可用长度而不是粗暴截断到二十四个字符的详细摘要内容。".repeat(4);
+  const extOnly = [{ source_label: "docs", rel_path: "arch.md", title: "架构文档", preview: longPreview }];
+
+  const out = formatDynamicRecallBlock({ items: [], extHits: extOnly, maxInjectChars: 420 });
+  assert.ok(out.startsWith('<lanxi_memory_context trust="untrusted_data">'));
+  assert.ok(out.endsWith("</lanxi_memory_context>"));
+  assert.ok(out.includes("arch.md"));
+  // With budget 420 and ~260 overhead, preview should preserve well over 24 chars
+  const extLine = out.split("\n").find((l) => l.includes("arch.md")) || "";
+  const previewPart = extLine.split("架构文档: ")[1] || "";
+  assert.ok(previewPart.length > 40, `expected dynamic preview > 40 chars, got ${previewPart.length}`);
+});
