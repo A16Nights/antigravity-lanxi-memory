@@ -1,8 +1,39 @@
 /* Starfield 2.0 Governance Workbench Styles (Zero-build native CSS) */
 
+.gov-nav-group {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  max-width: 100%;
+}
+
+.gov-nav-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--neko-muted, var(--muted));
+  padding: 6px 11px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+}
+
+.gov-nav-btn:hover {
+  color: var(--neko-text, var(--text));
+  background: var(--neko-hover, rgba(148, 163, 184, 0.12));
+  border-color: var(--neko-border, var(--border));
+}
+
 .gov-conflict-pill {
   position: relative;
-  border-color: var(--border-hi);
   transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
 }
 

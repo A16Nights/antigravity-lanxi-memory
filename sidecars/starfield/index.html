@@ -702,21 +702,23 @@
       </div>
 
       <div class="row">
-        <button id="gov-conflict-btn" class="sm gov-conflict-pill" title="打开双向冲突裁决工作台">⚖ 冲突 <span id="gov-conflict-count" class="badge hidden">0</span></button>
-        <button id="gov-journal-btn" class="sm" title="打开批次事务时光机">🕒 时光机 <span id="gov-journal-count" class="badge hidden">0</span></button>
-        <button id="gov-inspector-btn" class="sm" title="打开 4 路 RRF 召回透视镜与 asOf 双时态切片">🔬 召回透视</button>
         <button id="theme-btn" class="sm" onclick="toggleTheme()">🌙 深海</button>
         <button class="sm" onclick="copyWebUrl()" title="复制浏览器全屏访问地址">全屏地址</button>
         <button class="primary sm" onclick="openWriteModal()">+ 刻录</button>
       </div>
     </div>
 
-    <div class="header-nav">
+    <div class="header-nav" style="flex-wrap:wrap;gap:8px;">
       <div class="seg-nav">
         <button class="seg-btn active" data-view="starfield" onclick="switchView('starfield')">✦ 潮汐星海</button>
         <button class="seg-btn" data-view="stream" onclick="switchView('stream')">≋ 记忆流</button>
         <button class="seg-btn" data-view="anchors" onclick="switchView('anchors')">◈ 锚点与目标</button>
         <button class="seg-btn" data-view="maintain" onclick="switchView('maintain')">⚙ 潮汐维护 <span id="maint-badge" class="badge b-goals">0</span></button>
+      </div>
+      <div class="gov-nav-group" role="group" aria-label="治理工作台">
+        <button id="gov-conflict-btn" class="gov-nav-btn gov-conflict-pill" title="打开双向冲突裁决工作台">⚖ 冲突 <span id="gov-conflict-count" class="badge hidden">0</span></button>
+        <button id="gov-journal-btn" class="gov-nav-btn" title="打开批次事务时光机">🕒 时光机 <span id="gov-journal-count" class="badge hidden">0</span></button>
+        <button id="gov-inspector-btn" class="gov-nav-btn" title="打开 4 路 RRF 召回透视镜与 asOf 双时态切片">🔬 召回透视</button>
       </div>
     </div>
   </header>
