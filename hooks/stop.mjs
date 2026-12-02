@@ -6,6 +6,11 @@ import { LanxiEngine } from "../lib/engine.mjs";
 import { resolveAiCredentials } from "../lib/ai-client.mjs";
 import { countPendingEpisodic } from "../lib/organizer.mjs";
 import {
+  detectPollution,
+  isSessionQuarantined,
+  sanitizeIngestSnippet,
+} from "../lib/pollution-guard.mjs";
+import {
   COOLDOWN_MS,
   STALE_LOCK_MS,
   isInOrganizeCooldown,
@@ -154,6 +159,14 @@ function main(input) {
     }
 
     const convId = input.conversationId || "default";
+    const pollutionGuard = cfg.pollutionGuardEnabled !== false;
+    const quarantinedSessions = Array.isArray(cfg.quarantinedSessions) ? cfg.quarantinedSessions : [];
+
+    // 隔离会话直接跳过自动入库，防止脏会话污染长期图谱
+    if (pollutionGuard && isSessionQuarantined(convId, quarantinedSessions)) {
+      return { decision: "allow" };
+    }
+
     const { shouldIngest } = engine.shouldIngestAndMark(convId, userText);
     if (!shouldIngest) {
       return { decision: "allow" };
@@ -161,7 +174,21 @@ function main(input) {
 
     const safeUser = redactSecrets(userText).slice(0, 320);
     const meta = readLastTranscriptMeta(input.transcriptPath, 400);
-    const assistantSnippet = redactSecrets(meta.snippet);
+    const rawAssistantSnippet = redactSecrets(meta.snippet);
+    const assistantSnippet = pollutionGuard
+      ? sanitizeIngestSnippet(rawAssistantSnippet, 400)
+      : rawAssistantSnippet;
+
+    if (pollutionGuard) {
+      // 检测助手回应是否为裸拒答模板或纯报错堆栈回显
+      if (rawAssistantSnippet && detectPollution(rawAssistantSnippet, { sessionId: convId, quarantinedSessions }).polluted) {
+        return { decision: "allow" };
+      }
+      // 若用户输入本身是纯报错转储且没有有价值的回应摘要，同样跳过入库
+      if (!assistantSnippet && detectPollution(safeUser, { sessionId: convId, quarantinedSessions }).polluted) {
+        return { decision: "allow" };
+      }
+    }
     const sourceRef = meta.stepIndex !== null ? `${convId}#${meta.stepIndex}` : convId;
     const title = safeUser.replace(/\s+/g, " ").slice(0, 56);
     const body = assistantSnippet

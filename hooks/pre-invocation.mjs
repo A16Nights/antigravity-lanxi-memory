@@ -7,6 +7,7 @@ import {
   isPersonaMemoryDisabled,
 } from "../lib/recall-filter.mjs";
 import { formatDynamicRecallBlock } from "../lib/kv-inject.mjs";
+import { detectPollution, RecallDedupStore } from "../lib/pollution-guard.mjs";
 
 async function readStdin() {
   const chunks = [];
@@ -22,13 +23,22 @@ function extractProjectName(input) {
   return base.length >= 2 ? base : "";
 }
 
-function buildAutoRecallBlock(engine, cfg, userText, project) {
+function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", turnCount = 1 } = {}) {
+  const dedupTurns = Number(cfg.recallDedupTurns ?? 4);
+  const dedupStore = new RecallDedupStore(engine.dataDir);
+  if (dedupStore.shouldReset(turnCount, userText)) {
+    dedupStore.resetSession(convId);
+  }
+
   const gate = shouldRunAutoRecall(userText);
   if (!gate.allow) return null;
 
   const cleanedQuery = gate.cleaned || cleanRecallQuery(userText);
   const strictness = cfg.recallStrictness || "strict";
   const window = cfg.recallWindow || 6;
+  const pollutionGuard = cfg.pollutionGuardEnabled !== false;
+  const quarantinedSessions = Array.isArray(cfg.quarantinedSessions) ? cfg.quarantinedSessions : [];
+  const excludeIds = dedupStore.getRecentIds(convId, turnCount, dedupTurns, { userText });
 
   const hits = engine.recall({
     query: cleanedQuery,
@@ -69,16 +79,34 @@ function buildAutoRecallBlock(engine, cfg, userText, project) {
     minScore: typeof cfg.autoRecallMinScore === "number" ? cfg.autoRecallMinScore : 0.55,
     maxChars: maxInjectChars,
     query: cleanedQuery,
+    pollutionGuard,
+    quarantinedSessions,
+    excludeIds,
   });
 
   // Also search incremental-synced external knowledge sources (if configured)
-  const extHits = engine.searchExternalKnowledge(cleanedQuery, { project, limit: 2 });
+  const rawExtHits = engine.searchExternalKnowledge(cleanedQuery, { project, limit: 2 });
+  const extHits = pollutionGuard
+    ? (Array.isArray(rawExtHits) ? rawExtHits : []).filter(
+        (h) => !detectPollution(String(h?.preview || h?.abstract || ""), { title: h?.title || "" }).polluted
+      )
+    : rawExtHits;
 
-  return formatDynamicRecallBlock({
+  const block = formatDynamicRecallBlock({
     items: kept,
     extHits,
     maxInjectChars,
   });
+
+  if (block && kept.length > 0 && dedupTurns > 0) {
+    dedupStore.recordInjected(
+      convId,
+      turnCount,
+      kept.map((k) => k.id)
+    );
+  }
+
+  return block;
 }
 
 function main(input) {
@@ -101,7 +129,10 @@ function main(input) {
         return {};
       }
       if (cfg.autoRecall) {
-        const block = buildAutoRecallBlock(engine, cfg, userText, extractProjectName(input));
+        const block = buildAutoRecallBlock(engine, cfg, userText, extractProjectName(input), {
+          convId,
+          turnCount: turnState.turnCount,
+        });
         if (block) parts.push(block);
       }
     } catch {
