@@ -16,6 +16,7 @@ import { filterRecallResults } from "../lib/recall-filter.mjs";
 import { ConfigStore } from "../lib/config-store.mjs";
 import { LanxiEngine } from "../lib/engine.mjs";
 import { classifyConflictDeterministic } from "../lib/conflict-resolver.mjs";
+import { getKnowledgeAuditPreview } from "../lib/organizer.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -462,4 +463,35 @@ test("pollution-guard P2: per-session dedup isolation and comma/contrast clause 
     }
   );
   assert.notEqual(res?.type, "contradicts", "contrast clause should not falsely trigger contradicts on sqlite");
+
+  // episodicProjects 回归测试：仅存在 episodic 节点（分别按 project 字段与 项目:tag 归属）、无 knowledge 节点时也必须返回
+  const epTmp = makeTmpDir("lanxi-ep-proj-");
+  try {
+    const engine = new LanxiEngine(epTmp);
+    try {
+      engine.writeMemory({
+        layer: "episodic",
+        title: "仅情景项目记录 A",
+        content: "通过 project 字段归属的情景记忆",
+        project: "EpisodicOnlyAlpha",
+      });
+      engine.writeMemory({
+        layer: "episodic",
+        title: "仅情景项目记录 B",
+        content: "仅通过标签归属的情景记忆",
+        tags: ["项目:EpisodicTagBeta"],
+      });
+      const preview = getKnowledgeAuditPreview(engine);
+      assert.equal(Array.isArray(preview.episodicProjects), true);
+      assert.equal(preview.episodicProjects.includes("EpisodicOnlyAlpha"), true);
+      assert.equal(preview.episodicProjects.includes("EpisodicTagBeta"), true);
+      assert.equal(preview.projects.length, 0);
+    } finally {
+      engine.close();
+    }
+  } finally {
+    try {
+      fs.rmSync(epTmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch {}
+  }
 });

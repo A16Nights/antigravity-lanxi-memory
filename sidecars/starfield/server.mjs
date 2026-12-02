@@ -613,22 +613,7 @@ const server = http.createServer(async (req, res) => {
 
       if (req.method === "GET" && pathname === "/api/organize/audit-preview") {
         const proj = url.searchParams.get("project") || "";
-        const preview = getKnowledgeAuditPreview(engine, { project: proj });
-        let episodicProjects = [];
-        try {
-          const rows = engine.db
-            .prepare(
-              `SELECT DISTINCT json_extract(extra_json, '$.project') AS p
-               FROM nodes
-               WHERE archived = 0 AND superseded_by IS NULL AND layer = 'episodic'
-                 AND json_extract(extra_json, '$.project') IS NOT NULL
-                 AND TRIM(json_extract(extra_json, '$.project')) != ''
-               ORDER BY p ASC`
-            )
-            .all();
-          episodicProjects = rows.map((r) => String(r.p || "").trim()).filter(Boolean);
-        } catch {}
-        sendJson(res, 200, { ok: true, ...preview, episodicProjects });
+        sendJson(res, 200, { ok: true, ...getKnowledgeAuditPreview(engine, { project: proj }) });
         return;
       }
 

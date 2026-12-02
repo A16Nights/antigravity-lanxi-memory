@@ -3477,8 +3477,10 @@
       el.title = tip;
       el.setAttribute("aria-label", tip);
     }
+    const DEFAULT_TRUE_FLAGS = new Set(["autoSessionStart", "projectBriefing", "pollutionGuardEnabled"]);
     async function toggleFlag(key) {
-      const cur = Boolean(overview?.config?.[key]);
+      const rawVal = overview?.config?.[key];
+      const cur = rawVal === undefined ? DEFAULT_TRUE_FLAGS.has(key) : Boolean(rawVal);
       await api("/api/settings", { method: "POST", body: JSON.stringify({ [key]: !cur }) });
       toast("运行配置已更新");
       await refreshAll();
