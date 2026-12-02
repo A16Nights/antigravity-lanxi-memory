@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import {
   detectPollution,
   isSessionQuarantined,
+  matchesIgnoreTemplate,
   sanitizeIngestSnippet,
   RecallDedupStore,
 } from "../lib/pollution-guard.mjs";
@@ -492,6 +493,77 @@ test("pollution-guard P2: per-session dedup isolation and comma/contrast clause 
   } finally {
     try {
       fs.rmSync(epTmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch {}
+  }
+});
+
+test("ingest ignore templates & independent session quarantine block stop.mjs auto-ingest", () => {
+  assert.equal(matchesIgnoreTemplate("【QQ提醒】你还没有完成回合收尾", ["【QQ提醒】"]).matched, true);
+  assert.equal(matchesIgnoreTemplate("【QQ唤醒】12/3 00:44 身份：星见喵", ["/^【QQ(提醒|唤醒)】/"]).matched, true);
+  assert.equal(matchesIgnoreTemplate("今天重构了冲突检测算法", ["【QQ提醒】", "/^【QQ唤醒】/"]).matched, false);
+
+  const tmp = makeTmpDir("lanxi-tpl-");
+  try {
+    const cfgPath = path.join(tmp, "config.json");
+    const cfgStore = new ConfigStore(tmp, cfgPath);
+    const updated = cfgStore.updateSettings({
+      autoIngest: true,
+      pollutionGuardEnabled: false, // 故意关闭防污染总开关，验证会话隔离与模板隔离仍独立生效
+      quarantinedSessions: ["conv-qq-duty-1"],
+      ingestTemplateFilterEnabled: true,
+      ingestIgnoreTemplates: ["【QQ提醒】", "/^【QQ唤醒】/", "【QQ提醒】"],
+    });
+    assert.deepEqual(updated.ingestIgnoreTemplates, ["【QQ提醒】", "/^【QQ唤醒】/"]);
+    assert.equal(updated.ingestTemplateFilterEnabled, true);
+
+    // 1) 隔离会话即使在 pollutionGuardEnabled=false 时也不入库
+    runHook(
+      "hooks/stop.mjs",
+      {
+        conversationId: "conv-qq-duty-1",
+        lastUserInput: "这是一条普通聊天消息，但所属会话已被设为不计入记忆",
+      },
+      { LANXI_DATA_DIR: tmp }
+    );
+    // 2) 命中固定模板文（子串）不入库
+    runHook(
+      "hooks/stop.mjs",
+      {
+        conversationId: "conv-normal-2",
+        lastUserInput: "【当前时间】2026/12/3 00:36 【QQ提醒】你还没有完成回合收尾",
+      },
+      { LANXI_DATA_DIR: tmp }
+    );
+    // 3) 命中固定模板文（正则）不入库
+    runHook(
+      "hooks/stop.mjs",
+      {
+        conversationId: "conv-normal-2",
+        lastUserInput: "【QQ唤醒】12/3 00:44 ｜ 身份：星见喵",
+      },
+      { LANXI_DATA_DIR: tmp }
+    );
+    // 4) 正常非模板消息在正常会话中照常入库
+    runHook(
+      "hooks/stop.mjs",
+      {
+        conversationId: "conv-normal-2",
+        lastUserInput: "把蓝汐的模板文隔离和会话隔离都验收通过并写好单测",
+      },
+      { LANXI_DATA_DIR: tmp }
+    );
+
+    const engine = new LanxiEngine(tmp);
+    try {
+      const list = engine.listMemories({ layer: "episodic", limit: 20 });
+      assert.equal(list.items.length, 1, "only normal non-template message should be ingested");
+      assert.ok(list.items[0].title.includes("模板文隔离"));
+    } finally {
+      engine.close();
+    }
+  } finally {
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     } catch {}
   }
 });

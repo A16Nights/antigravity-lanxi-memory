@@ -598,9 +598,70 @@
       cursor: not-allowed;
     }
     .kv-row.sub-setting.is-disabled select,
+    .kv-row.sub-setting.is-disabled input,
     .kv-row.sub-setting.is-disabled button,
+    .kv-row.sub-setting.is-disabled .tag-pill,
     .kv-row.sub-setting.is-disabled .toggle-btn {
       pointer-events: none;
+    }
+    .tag-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 6px 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      line-height: 1.35;
+      color: var(--text);
+      background: var(--surface-2, rgba(56, 189, 248, 0.12));
+      border: 1px solid var(--border);
+      user-select: none;
+      max-width: 100%;
+      transition: border-color 0.16s ease, background 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+    }
+    .tag-pill:hover {
+      border-color: color-mix(in srgb, var(--accent, #38bdf8) 55%, var(--border));
+      background: color-mix(in srgb, var(--accent, #38bdf8) 14%, transparent);
+    }
+    .tag-pill.copyable {
+      cursor: pointer;
+    }
+    .tag-pill.copyable:hover {
+      border-color: var(--accent, #38bdf8);
+      background: color-mix(in srgb, var(--accent, #38bdf8) 20%, transparent);
+      transform: translateY(-1px);
+      box-shadow: 0 3px 10px rgba(56, 189, 248, 0.16);
+    }
+    .tag-pill.copyable:active {
+      transform: translateY(0) scale(0.98);
+    }
+    .tag-pill-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 240px;
+    }
+    .tag-pill-x {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      font-size: 13px;
+      line-height: 1;
+      color: var(--muted);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+    }
+    .tag-pill-x:hover {
+      background: rgba(244, 63, 94, 0.24);
+      color: #fb7185;
+      transform: scale(1.1);
+    }
+    .tag-pill-x:active {
+      transform: scale(0.94);
     }
     .toggle-btn[role="switch"] {
       position: relative;
@@ -992,6 +1053,40 @@
           <div class="kv-row">
             <span>自动情景沉淀（Stop Hook）</span>
             <span id="tog-ingest" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" onclick="toggleFlag('autoIngest')"></span>
+          </div>
+          <div id="row-ignored-sessions" class="kv-row sub-setting" data-parent-label="自动情景沉淀（Stop Hook）" style="flex-direction:column;align-items:stretch;gap:6px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <span>不计入记忆的会话（会话隔离）</span>
+              <button class="btn-ghost" type="button" style="font-size:11px;padding:2px 8px;" onclick="loadRecentSessions(true)">↻ 刷新会话列表</button>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <select id="sel-recent-sessions" style="flex:1;min-width:180px;">
+                <option value="">— 从近期会话中选择要隔离的会话 —</option>
+              </select>
+              <button class="btn-ghost" type="button" onclick="addSelectedQuarantinedSession()">+ 加入隔离</button>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <input id="inp-quarantine-sid" type="text" placeholder="或手动粘贴 conversationId / sessionId 回车添加" style="flex:1;min-width:180px;" onkeydown="if(event.key==='Enter'){event.preventDefault();addManualQuarantinedSession();}" />
+              <button class="btn-ghost" type="button" onclick="addManualQuarantinedSession()">+ 添加 ID</button>
+            </div>
+            <div id="quarantined-session-pills" class="gov-filter-pills"></div>
+          </div>
+          <div id="row-template-filter" class="kv-row sub-setting" data-parent-label="自动情景沉淀（Stop Hook）">
+            <span>模板文隔离（命中固定模板不计入记忆）</span>
+            <span id="tog-template-filter" class="toggle-btn" role="switch" tabindex="0" aria-checked="true" onclick="toggleFlag('ingestTemplateFilterEnabled')"></span>
+          </div>
+          <div id="row-template-rules" class="kv-row sub-setting" data-parent-label="自动情景沉淀（Stop Hook）及模板文隔离" style="flex-direction:column;align-items:stretch;gap:6px;">
+            <span class="muted">支持纯文本子串（如 <code>【QQ提醒】</code>）或正则（如 <code>/^【QQ(提醒|唤醒)】/</code>），命中则整轮不入库</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <input id="inp-ignore-template" type="text" placeholder="输入固定模板关键词或 /正则/i，回车添加" style="flex:1;min-width:180px;" onkeydown="if(event.key==='Enter'){event.preventDefault();addManualIgnoreTemplate();}" />
+              <button class="btn-ghost" type="button" onclick="addManualIgnoreTemplate()">+ 添加模板</button>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <span class="muted" style="font-size:11px;">常用预设：</span>
+              <button class="btn-ghost" type="button" style="font-size:11px;padding:2px 8px;" onclick="addIgnoreTemplate('【QQ提醒】')">+ 【QQ提醒】</button>
+              <button class="btn-ghost" type="button" style="font-size:11px;padding:2px 8px;" onclick="addIgnoreTemplate('【QQ唤醒】')">+ 【QQ唤醒】</button>
+            </div>
+            <div id="ignore-template-pills" class="gov-filter-pills"></div>
           </div>
           <div class="kv-row">
             <span>后台自动整理情景（需开启聊天模型）</span>
@@ -1587,6 +1682,10 @@
       if (selDedup) selDedup.value = String(cfg.recallDedupTurns ?? 4);
       setToggle("tog-pollution-guard", cfg.pollutionGuardEnabled !== false);
       setToggle("tog-ingest", !!cfg.autoIngest);
+      setToggle("tog-template-filter", cfg.ingestTemplateFilterEnabled !== false);
+      renderQuarantinedSessions(cfg);
+      renderIgnoreTemplates(cfg);
+      if (!recentSessionsLoaded) loadRecentSessions(false);
       setToggle("tog-auto-org", !!cfg.autoOrganize);
       const selTh = document.getElementById("sel-auto-org-th");
       if (selTh) selTh.value = String(cfg.autoOrganizeThreshold || 15);
@@ -2583,11 +2682,16 @@
     function syncDependentSettingsUi(cfg = {}) {
       const sessionStartOn = cfg.autoSessionStart !== false;
       const autoRecallOn = Boolean(cfg.autoRecall);
+      const autoIngestOn = Boolean(cfg.autoIngest);
+      const templateFilterOn = cfg.ingestTemplateFilterEnabled !== false;
       const autoOrgOn = Boolean(cfg.autoOrganize);
       const autoAuditOn = Boolean(cfg.autoKnowledgeAudit);
       setSubSettingRowState("row-briefing", sessionStartOn);
       setSubSettingRowState("row-strictness", autoRecallOn);
       setSubSettingRowState("row-recall-dedup", autoRecallOn);
+      setSubSettingRowState("row-ignored-sessions", autoIngestOn);
+      setSubSettingRowState("row-template-filter", autoIngestOn);
+      setSubSettingRowState("row-template-rules", autoIngestOn && templateFilterOn);
       setSubSettingRowState("row-auto-org-th", autoOrgOn);
       setSubSettingRowState("row-auto-org-proj", autoOrgOn);
       setSubSettingRowState("row-auto-audit-int", autoAuditOn);
@@ -3477,7 +3581,213 @@
       el.title = tip;
       el.setAttribute("aria-label", tip);
     }
-    const DEFAULT_TRUE_FLAGS = new Set(["autoSessionStart", "projectBriefing", "pollutionGuardEnabled"]);
+    const DEFAULT_TRUE_FLAGS = new Set(["autoSessionStart", "projectBriefing", "pollutionGuardEnabled", "ingestTemplateFilterEnabled"]);
+    let recentSessionsCache = [];
+    let recentSessionsLoaded = false;
+
+    async function loadRecentSessions(showToast = false) {
+      try {
+        const res = await api("/api/sessions?limit=40");
+        recentSessionsCache = Array.isArray(res?.sessions) ? res.sessions : [];
+        recentSessionsLoaded = true;
+        renderRecentSessionsSelect();
+        renderQuarantinedSessions(overview?.config || {});
+        if (showToast) toast(`已刷新 ${recentSessionsCache.length} 个近期会话`);
+      } catch (e) {
+        if (showToast) toast("读取近期会话失败：" + e.message);
+      }
+    }
+
+    function formatSessionDisplayName(s, fallbackSid = "") {
+      if (s) {
+        const realName = String(s.title || "").trim();
+        if (realName) return realName;
+        const last = String(s.lastTitle || "").trim();
+        if (last) return last.slice(0, 28);
+      }
+      const id = String(fallbackSid || s?.sessionId || "");
+      return id.length > 12 ? `未命名会话 (${id.slice(0, 8)}…)` : (id || "未命名会话");
+    }
+
+    async function copySessionId(sid, displayName = "") {
+      const text = String(sid || "").trim();
+      if (!text) return;
+      let copied = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+          copied = true;
+        }
+      } catch {}
+      if (!copied) {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          copied = document.execCommand("copy");
+          document.body.removeChild(ta);
+        } catch {}
+      }
+      if (copied) {
+        toast(`已复制会话 ID${displayName ? "（" + displayName + "）" : ""}：${text}`);
+      } else {
+        toast(`复制失败，会话 ID：${text}`);
+      }
+    }
+
+    function renderRecentSessionsSelect() {
+      const sel = document.getElementById("sel-recent-sessions");
+      if (!sel) return;
+      const curList = new Set(Array.isArray(overview?.config?.quarantinedSessions) ? overview.config.quarantinedSessions : []);
+      const opts = ['<option value="">— 从近期会话中选择要隔离的会话 —</option>'];
+      for (const s of recentSessionsCache) {
+        const mark = curList.has(s.sessionId) ? "[已隔离] " : "";
+        const proj = s.project ? `[${s.project}] ` : "";
+        const name = formatSessionDisplayName(s, s.sessionId).slice(0, 38);
+        const cntSuffix = s.count > 0 ? ` · ${s.count}条记忆` : "";
+        opts.push(`<option value="${esc(s.sessionId)}">${esc(`${mark}${proj}${name}${cntSuffix}`)}</option>`);
+      }
+      sel.innerHTML = opts.join("");
+    }
+
+    function renderQuarantinedSessions(cfg = {}) {
+      const box = document.getElementById("quarantined-session-pills");
+      if (!box) return;
+      const list = Array.isArray(cfg.quarantinedSessions) ? cfg.quarantinedSessions : [];
+      if (list.length === 0) {
+        box.innerHTML = '<span class="muted" style="font-size:11px;">当前未隔离任何会话（所有会话正常计入自动情景沉淀）</span>';
+        renderRecentSessionsSelect();
+        return;
+      }
+      const metaMap = new Map(recentSessionsCache.map((s) => [s.sessionId, s]));
+      box.innerHTML = list
+        .map((sid) => {
+          const m = metaMap.get(sid);
+          const name = formatSessionDisplayName(m, sid);
+          const label = m?.project && !name.includes(m.project) ? `[${m.project}] ${name}` : name;
+          const tip = `会话：${name}\nID：${sid}\n点击胶囊复制 ID，点击右侧 × 取消隔离`;
+          return `<span class="tag-pill copyable" title="${esc(tip)}" onclick="copySessionId('${esc(sid)}', '${esc(name)}')"><span class="tag-pill-text">${esc(label)}</span><span class="tag-pill-x" role="button" tabindex="0" title="取消隔离该会话" onclick="event.stopPropagation(); removeQuarantinedSession('${esc(sid)}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();removeQuarantinedSession('${esc(sid)}');}">×</span></span>`;
+        })
+        .join("");
+      renderRecentSessionsSelect();
+    }
+
+    async function addQuarantinedSession(rawSid) {
+      const sid = String(rawSid || "").trim();
+      if (!sid || sid === "default") {
+        toast("请输入有效的会话 ID");
+        return;
+      }
+      const cur = Array.isArray(overview?.config?.quarantinedSessions) ? [...overview.config.quarantinedSessions] : [];
+      if (cur.includes(sid)) {
+        toast("该会话已在隔离列表中");
+        return;
+      }
+      cur.push(sid);
+      await api("/api/settings", { method: "POST", body: JSON.stringify({ quarantinedSessions: cur }) });
+      toast(`已将历史会话 ${sid.slice(0, 8)}… 设为不计入记忆`);
+      await refreshAll();
+    }
+
+    async function addSelectedQuarantinedSession() {
+      const sel = document.getElementById("sel-recent-sessions");
+      if (!sel || !sel.value) {
+        toast("请先在下拉列表中选择一个会话");
+        return;
+      }
+      await addQuarantinedSession(sel.value);
+    }
+
+    async function addManualQuarantinedSession() {
+      const inp = document.getElementById("inp-quarantine-sid");
+      if (!inp) return;
+      const val = inp.value.trim();
+      if (!val) return;
+      inp.value = "";
+      await addQuarantinedSession(val);
+    }
+
+    async function removeQuarantinedSession(sid) {
+      const cur = Array.isArray(overview?.config?.quarantinedSessions) ? overview.config.quarantinedSessions : [];
+      const next = cur.filter((x) => x !== sid);
+      await api("/api/settings", { method: "POST", body: JSON.stringify({ quarantinedSessions: next }) });
+      toast(`已取消隔离会话 ${String(sid).slice(0, 8)}…`);
+      await refreshAll();
+    }
+
+    async function copyIgnoreTemplate(idx) {
+      const cur = Array.isArray(overview?.config?.ingestIgnoreTemplates) ? overview.config.ingestIgnoreTemplates : [];
+      const tpl = cur[idx];
+      if (!tpl) return;
+      let copied = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(tpl);
+          copied = true;
+        }
+      } catch {}
+      if (!copied) {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = tpl;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          copied = document.execCommand("copy");
+          document.body.removeChild(ta);
+        } catch {}
+      }
+      toast(copied ? `已复制模板规则：${tpl}` : `模板规则：${tpl}`);
+    }
+
+    function renderIgnoreTemplates(cfg = {}) {
+      const box = document.getElementById("ignore-template-pills");
+      if (!box) return;
+      const list = Array.isArray(cfg.ingestIgnoreTemplates) ? cfg.ingestIgnoreTemplates : [];
+      if (list.length === 0) {
+        box.innerHTML = '<span class="muted" style="font-size:11px;">暂未配置模板规则（可上方输入关键词或点击常用预设）</span>';
+        return;
+      }
+      box.innerHTML = list
+        .map((tpl, idx) => `<span class="tag-pill copyable" title="点击复制模板规则，点击右侧 × 移除" onclick="copyIgnoreTemplate(${idx})"><span class="tag-pill-text">${esc(tpl)}</span><span class="tag-pill-x" role="button" tabindex="0" title="移除该模板规则" onclick="event.stopPropagation(); removeIgnoreTemplate(${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();removeIgnoreTemplate(${idx});}">×</span></span>`)
+        .join("");
+    }
+
+    async function addIgnoreTemplate(rawTpl) {
+      const tpl = String(rawTpl || "").trim();
+      if (!tpl) return;
+      const cur = Array.isArray(overview?.config?.ingestIgnoreTemplates) ? [...overview.config.ingestIgnoreTemplates] : [];
+      if (cur.includes(tpl)) {
+        toast("该模板规则已存在");
+        return;
+      }
+      cur.push(tpl);
+      await api("/api/settings", { method: "POST", body: JSON.stringify({ ingestIgnoreTemplates: cur }) });
+      toast(`已添加模板文隔离规则：${tpl}`);
+      await refreshAll();
+    }
+
+    async function addManualIgnoreTemplate() {
+      const inp = document.getElementById("inp-ignore-template");
+      if (!inp) return;
+      const val = inp.value.trim();
+      if (!val) return;
+      inp.value = "";
+      await addIgnoreTemplate(val);
+    }
+
+    async function removeIgnoreTemplate(idx) {
+      const cur = Array.isArray(overview?.config?.ingestIgnoreTemplates) ? [...overview.config.ingestIgnoreTemplates] : [];
+      if (idx < 0 || idx >= cur.length) return;
+      const [removed] = cur.splice(idx, 1);
+      await api("/api/settings", { method: "POST", body: JSON.stringify({ ingestIgnoreTemplates: cur }) });
+      toast(`已移除模板规则：${removed}`);
+      await refreshAll();
+    }
     async function toggleFlag(key) {
       const rawVal = overview?.config?.[key];
       const cur = rawVal === undefined ? DEFAULT_TRUE_FLAGS.has(key) : Boolean(rawVal);

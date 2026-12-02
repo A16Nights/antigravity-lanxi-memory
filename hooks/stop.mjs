@@ -8,6 +8,7 @@ import { countPendingEpisodic } from "../lib/organizer.mjs";
 import {
   detectPollution,
   isSessionQuarantined,
+  matchesIgnoreTemplate,
   sanitizeIngestSnippet,
 } from "../lib/pollution-guard.mjs";
 import {
@@ -157,8 +158,15 @@ function maybeAutoIngest(engine, cfg, input) {
   const pollutionGuard = cfg.pollutionGuardEnabled !== false;
   const quarantinedSessions = Array.isArray(cfg.quarantinedSessions) ? cfg.quarantinedSessions : [];
 
-  // 隔离会话直接跳过自动入库，防止脏会话污染长期图谱
-  if (pollutionGuard && isSessionQuarantined(convId, quarantinedSessions)) {
+  // 不计入记忆的隔离会话直接跳过自动入库（独立生效，不依赖防污染总开关）
+  if (isSessionQuarantined(convId, quarantinedSessions)) {
+    return false;
+  }
+
+  // 模板文隔离：命中用户配置的固定模板（子串或 /regex/）时直接跳过自动入库
+  const templateFilterOn = cfg.ingestTemplateFilterEnabled !== false;
+  const ignoreTemplates = Array.isArray(cfg.ingestIgnoreTemplates) ? cfg.ingestIgnoreTemplates : [];
+  if (templateFilterOn && ignoreTemplates.length > 0 && matchesIgnoreTemplate(userText, ignoreTemplates).matched) {
     return false;
   }
 

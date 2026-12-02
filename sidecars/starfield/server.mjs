@@ -9,6 +9,7 @@ import path from "node:path";
 import os from "node:os";
 import http from "node:http";
 import crypto from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { LanxiEngine } from "../../lib/engine.mjs";
 import { testAiConnection, isMaskedPlaceholder } from "../../lib/ai-client.mjs";
@@ -302,6 +303,124 @@ const server = http.createServer(async (req, res) => {
         const overview = engine.getOverview();
         const webUrl = `http://127.0.0.1:${actualPort}/`;
         sendJson(res, 200, { ...overview, webUrl });
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/sessions") {
+        const limit = Math.min(80, Math.max(5, parseInt(url.searchParams.get("limit") || "50", 10) || 50));
+        const cfg = engine.loadConfig();
+        const quarantined = Array.isArray(cfg.quarantinedSessions) ? cfg.quarantinedSessions : [];
+
+        // 1) 从蓝汐索引聚合已有记忆的会话
+        const lanxiRows = engine.sqliteStore.db
+          .prepare(`
+            SELECT
+              session_id,
+              COUNT(*) AS cnt,
+              MAX(created_at) AS last_at,
+              (SELECT title FROM nodes n2 WHERE n2.session_id = n1.session_id ORDER BY n2.created_at DESC LIMIT 1) AS last_title,
+              (SELECT extra_json FROM nodes n3 WHERE n3.session_id = n1.session_id ORDER BY n3.created_at DESC LIMIT 1) AS last_extra
+            FROM nodes n1
+            WHERE session_id IS NOT NULL AND session_id != '' AND session_id != 'default'
+            GROUP BY session_id
+            ORDER BY last_at DESC
+            LIMIT ?
+          `)
+          .all(limit);
+
+        const byId = new Map();
+        for (const r of lanxiRows) {
+          let project = "";
+          try { project = JSON.parse(r.last_extra || "{}").project || ""; } catch {}
+          byId.set(r.session_id, {
+            sessionId: r.session_id,
+            title: "",
+            count: Number(r.cnt || 0),
+            lastAt: Number(r.last_at || 0),
+            lastTitle: String(r.last_title || "").slice(0, 64),
+            project,
+          });
+        }
+        for (const qid of quarantined) {
+          if (qid && !byId.has(qid)) {
+            byId.set(qid, { sessionId: qid, title: "", count: 0, lastAt: 0, lastTitle: "", project: "" });
+          }
+        }
+
+        // 2) 从 Antigravity 本地 conversation_summaries.db 读取真实会话标题（只读、失败静默降级）
+        const agyDbPath = path.join(os.homedir(), ".gemini", "antigravity", "conversation_summaries.db");
+        if (fs.existsSync(agyDbPath)) {
+          let agyDb = null;
+          try {
+            agyDb = new DatabaseSync(agyDbPath, { readOnly: true });
+            const parseProj = (urisJson) => {
+              try {
+                const arr = JSON.parse(urisJson || "[]");
+                if (!Array.isArray(arr) || !arr[0]) return "";
+                const decoded = decodeURIComponent(String(arr[0])).replace(/[\\/]+$/, "");
+                return path.basename(decoded);
+              } catch {
+                return "";
+              }
+            };
+            const parseTs = (t) => {
+              const ms = Date.parse(String(t || ""));
+              return Number.isFinite(ms) ? Math.floor(ms / 1000) : 0;
+            };
+            const recentAgy = agyDb
+              .prepare(`
+                SELECT conversation_id, title, workspace_uris, last_modified_time
+                FROM conversation_summaries
+                WHERE (parent_conversation_id IS NULL OR parent_conversation_id = '')
+                  AND title IS NOT NULL AND TRIM(title) != ''
+                ORDER BY last_modified_time DESC
+                LIMIT ?
+              `)
+              .all(limit);
+            const mergeAgyRow = (row) => {
+              if (!row?.conversation_id) return;
+              const id = String(row.conversation_id).trim();
+              const title = String(row.title || "").trim();
+              const proj = parseProj(row.workspace_uris);
+              const ts = parseTs(row.last_modified_time);
+              const existing = byId.get(id);
+              if (existing) {
+                if (title) existing.title = title;
+                if (!existing.project && proj) existing.project = proj;
+                if (ts > existing.lastAt) existing.lastAt = ts;
+              } else {
+                byId.set(id, {
+                  sessionId: id,
+                  title,
+                  count: 0,
+                  lastAt: ts,
+                  lastTitle: "",
+                  project: proj,
+                });
+              }
+            };
+            for (const row of recentAgy) mergeAgyRow(row);
+
+            // 确保所有已存在/已隔离的 sessionId 都查到真实标题
+            const needLookup = [...byId.values()].filter((s) => !s.title).map((s) => s.sessionId);
+            if (needLookup.length > 0) {
+              const ph = needLookup.map(() => "?").join(",");
+              const extraRows = agyDb
+                .prepare(`SELECT conversation_id, title, workspace_uris, last_modified_time FROM conversation_summaries WHERE conversation_id IN (${ph})`)
+                .all(...needLookup);
+              for (const row of extraRows) mergeAgyRow(row);
+            }
+          } catch {
+            // ignore sqlite lock / schema mismatch gracefully
+          } finally {
+            try { agyDb?.close(); } catch {}
+          }
+        }
+
+        const sessions = [...byId.values()]
+          .sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0))
+          .slice(0, limit);
+        sendJson(res, 200, { sessions });
         return;
       }
 

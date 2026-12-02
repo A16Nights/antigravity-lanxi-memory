@@ -380,7 +380,7 @@ async function handleLine(line) {
         sendResponse(id, {
           protocolVersion: params?.protocolVersion || "2024-11-05",
           capabilities: { tools: {}, resources: {} },
-          serverInfo: { name: "lanxi-memory", version: "2.3.0" },
+          serverInfo: { name: "lanxi-memory", version: "2.3.1" },
         });
         break;
       case "ping":

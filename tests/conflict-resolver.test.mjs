@@ -182,6 +182,20 @@ test("conflict-resolver: contradicts writes bidirectional edges & [conflict] tag
       (a) => a.relation === "contradicts" && a.targetId === "qq_rule_a"
     );
     assert.equal(falseContra, false, "consistent rules with '不得' and inline code booleans must not falsely trigger contradicts");
+
+    // False-positive guard #2: colon-joined negative heading + positive instruction ("禁止用...：必须...") vs matching doc
+    const noConflictColonRes = engine.writeMemory({
+      id: "qq_rule_c",
+      layer: "knowledge",
+      title: "QQ 群机器人回合收尾与唤醒处理规范",
+      content: "1. **禁止用原生 schedule 定时器代替等待**：收尾必须直接调用 `qq_wait_for_messages` 阻塞等待，直到群内连续安静满 3 分钟。",
+      importance: 0.75,
+      importanceSource: "confirmed",
+    });
+    const falseContraColon = (noConflictColonRes.conflictActions || []).some(
+      (a) => a.relation === "contradicts" && (a.targetId === "qq_rule_a" || a.targetId === "qq_rule_b")
+    );
+    assert.equal(falseContraColon, false, "colon-joined negative heading + positive action must not falsely trigger contradicts");
   } finally {
     try { engine?.close(); } catch {}
     fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
