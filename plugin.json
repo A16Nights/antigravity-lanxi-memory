@@ -1,7 +1,7 @@
 {
   "name": "lanxi-memory",
   "displayName": "蓝汐——认知图谱长期记忆",
-  "version": "2.2.2",
+  "version": "2.3.0",
   "description": "蓝汐——认知图谱长期记忆（Lanxi Memory）：纯本地零依赖长期记忆与认知图谱插件，融合五层 Markdown 真源文档与幂律潮汐遗忘曲线，内置 CJK FTS5 + 4 路 RRF 检索、双时态冲突演化、可原子回滚的批次事务日志、硬保护防失忆与「潮汐星海 2.0」可视化治理工作台（冲突裁决、事务时光机、4 路 RRF 召回透视镜与 5 步交互式新手引导）。",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
