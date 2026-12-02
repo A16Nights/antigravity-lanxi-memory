@@ -38,7 +38,13 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
   const window = cfg.recallWindow || 6;
   const pollutionGuard = cfg.pollutionGuardEnabled !== false;
   const quarantinedSessions = Array.isArray(cfg.quarantinedSessions) ? cfg.quarantinedSessions : [];
-  const excludeIds = dedupStore.getRecentIds(convId, turnCount, dedupTurns, { userText });
+  const excludeIds = dedupStore.getRecentIds(convId, turnCount, dedupTurns, { skipResetCheck: true });
+
+  // 当存在冷却去重 ID 或开启防污染过滤时，对上游 recall 做过采样，避免事后剔除造成 Top-K 召回空洞
+  const fetchLimit =
+    excludeIds.size > 0 || pollutionGuard
+      ? Math.min(30, window + excludeIds.size + 4)
+      : window;
 
   const hits = engine.recall({
     query: cleanedQuery,
@@ -46,7 +52,7 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
     project,
     allowFallback: false,
     strictness,
-    limit: window,
+    limit: fetchLimit,
     touch: false,
     detailLevel: "l0",
   });
@@ -74,10 +80,17 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
     200,
     Number(cfg.maxInjectChars || cfg.autoRecallMaxChars || cfg.recallMaxChars || 2800)
   );
-  const merged = [...idHits, ...(Array.isArray(hits) ? hits : [])].slice(0, window);
+  const seenIds = new Set();
+  const merged = [];
+  for (const item of [...idHits, ...(Array.isArray(hits) ? hits : [])]) {
+    if (!item || !item.id || seenIds.has(item.id)) continue;
+    seenIds.add(item.id);
+    merged.push(item);
+  }
   const kept = filterRecallResults(merged, {
     minScore: typeof cfg.autoRecallMinScore === "number" ? cfg.autoRecallMinScore : 0.55,
     maxChars: maxInjectChars,
+    maxItems: window,
     query: cleanedQuery,
     pollutionGuard,
     quarantinedSessions,

@@ -115,7 +115,7 @@ function redactSecrets(text) {
     .replace(/\bBearer\s+[A-Za-z0-9._-]{12,}\b/gi, "Bearer [REDACTED_TOKEN]");
 }
 
-function readLastTranscriptMeta(transcriptPath, maxChars = 400) {
+function readLastTranscriptMeta(transcriptPath, maxChars = 1200) {
   if (!transcriptPath || !fs.existsSync(transcriptPath)) return { snippet: "", stepIndex: null };
   try {
     const stat = fs.statSync(transcriptPath);
@@ -134,7 +134,8 @@ function readLastTranscriptMeta(transcriptPath, maxChars = 400) {
           stepIndex = obj.step_index;
         }
         if (!snippet && obj.source === "MODEL" && obj.content && String(obj.content).trim()) {
-          snippet = String(obj.content).replace(/\s+/g, " ").trim().slice(0, maxChars);
+          // 保留原始换行，交给 sanitizeIngestSnippet 逐行剥离堆栈后再折叠与截断
+          snippet = String(obj.content).trim().slice(0, maxChars);
         }
         if (snippet && stepIndex !== null) break;
       } catch {}
@@ -144,71 +145,79 @@ function readLastTranscriptMeta(transcriptPath, maxChars = 400) {
   return { snippet: "", stepIndex: null };
 }
 
+function maybeAutoIngest(engine, cfg, input) {
+  if (!cfg.autoIngest) return false;
+
+  const userText = String(input.lastUserInput || "").trim();
+  if (userText.length < 12 || TRIVIAL_RE.test(userText)) {
+    return false;
+  }
+
+  const convId = input.conversationId || "default";
+  const pollutionGuard = cfg.pollutionGuardEnabled !== false;
+  const quarantinedSessions = Array.isArray(cfg.quarantinedSessions) ? cfg.quarantinedSessions : [];
+
+  // 隔离会话直接跳过自动入库，防止脏会话污染长期图谱
+  if (pollutionGuard && isSessionQuarantined(convId, quarantinedSessions)) {
+    return false;
+  }
+
+  const safeUser = redactSecrets(userText).slice(0, 320);
+  const meta = readLastTranscriptMeta(input.transcriptPath, 1200);
+  const rawAssistantSnippet = redactSecrets(meta.snippet);
+  const assistantSnippet = pollutionGuard
+    ? sanitizeIngestSnippet(rawAssistantSnippet, 400)
+    : rawAssistantSnippet.replace(/\s+/g, " ").trim().slice(0, 400);
+
+  // 先做防污染校验，再标记 shouldIngestAndMark；避免首轮报错被拦截后，用户重试同问题时正常回复被误吞
+  if (pollutionGuard) {
+    if (rawAssistantSnippet && detectPollution(rawAssistantSnippet, { sessionId: convId, quarantinedSessions }).polluted) {
+      return false;
+    }
+    if (!assistantSnippet && detectPollution(safeUser, { sessionId: convId, quarantinedSessions }).polluted) {
+      return false;
+    }
+  }
+
+  const { shouldIngest } = engine.shouldIngestAndMark(convId, userText);
+  if (!shouldIngest) {
+    return false;
+  }
+
+  const sourceRef = meta.stepIndex !== null ? `${convId}#${meta.stepIndex}` : convId;
+  const title = safeUser.replace(/\s+/g, " ").slice(0, 56);
+  const body = assistantSnippet
+    ? `**用户问题**：${safeUser}\n\n**回应摘要**：${assistantSnippet}`
+    : `**用户记录**：${safeUser}`;
+
+  engine.writeMemory({
+    layer: "episodic",
+    title,
+    content: body,
+    importance: 0.45,
+    confidence: 0.65,
+    project: extractProjectName(input) || undefined,
+    session_id: convId,
+    source_ref: sourceRef,
+    role: "user",
+    source: "auto-ingest",
+    tags: ["auto-ingest", "antigravity"],
+  });
+  return true;
+}
+
 function main(input) {
   const engine = new LanxiEngine();
   try {
     const cfg = engine.loadConfig();
-    if (!cfg.autoIngest) return { decision: "allow" };
     if (input.terminationReason && input.terminationReason !== "NO_TOOL_CALL") {
       return { decision: "allow" };
     }
 
-    const userText = String(input.lastUserInput || "").trim();
-    if (userText.length < 12 || TRIVIAL_RE.test(userText)) {
-      return { decision: "allow" };
-    }
+    // 1) 自动入库（独立早退，不阻塞后台整理与知识体检调度）
+    maybeAutoIngest(engine, cfg, input);
 
-    const convId = input.conversationId || "default";
-    const pollutionGuard = cfg.pollutionGuardEnabled !== false;
-    const quarantinedSessions = Array.isArray(cfg.quarantinedSessions) ? cfg.quarantinedSessions : [];
-
-    // 隔离会话直接跳过自动入库，防止脏会话污染长期图谱
-    if (pollutionGuard && isSessionQuarantined(convId, quarantinedSessions)) {
-      return { decision: "allow" };
-    }
-
-    const { shouldIngest } = engine.shouldIngestAndMark(convId, userText);
-    if (!shouldIngest) {
-      return { decision: "allow" };
-    }
-
-    const safeUser = redactSecrets(userText).slice(0, 320);
-    const meta = readLastTranscriptMeta(input.transcriptPath, 400);
-    const rawAssistantSnippet = redactSecrets(meta.snippet);
-    const assistantSnippet = pollutionGuard
-      ? sanitizeIngestSnippet(rawAssistantSnippet, 400)
-      : rawAssistantSnippet;
-
-    if (pollutionGuard) {
-      // 检测助手回应是否为裸拒答模板或纯报错堆栈回显
-      if (rawAssistantSnippet && detectPollution(rawAssistantSnippet, { sessionId: convId, quarantinedSessions }).polluted) {
-        return { decision: "allow" };
-      }
-      // 若用户输入本身是纯报错转储且没有有价值的回应摘要，同样跳过入库
-      if (!assistantSnippet && detectPollution(safeUser, { sessionId: convId, quarantinedSessions }).polluted) {
-        return { decision: "allow" };
-      }
-    }
-    const sourceRef = meta.stepIndex !== null ? `${convId}#${meta.stepIndex}` : convId;
-    const title = safeUser.replace(/\s+/g, " ").slice(0, 56);
-    const body = assistantSnippet
-      ? `**用户问题**：${safeUser}\n\n**回应摘要**：${assistantSnippet}`
-      : `**用户记录**：${safeUser}`;
-
-    engine.writeMemory({
-      layer: "episodic",
-      title,
-      content: body,
-      importance: 0.45,
-      confidence: 0.65,
-      project: extractProjectName(input) || undefined,
-      session_id: convId,
-      source_ref: sourceRef,
-      role: "user",
-      source: "auto-ingest",
-      tags: ["auto-ingest", "antigravity"],
-    });
-
+    // 2) 后台自动整理与知识体检（与 autoIngest 解耦，按各自冷却策略拉起）
     const spawnedOrg = maybeSpawnAutoOrganize(engine, cfg);
     if (!spawnedOrg) {
       maybeSpawnAutoKnowledgeAudit(engine, cfg);

@@ -975,6 +975,20 @@
               <option value="loose">宽松召回 (loose)</option>
             </select>
           </div>
+          <div id="row-recall-dedup" class="kv-row sub-setting" data-parent-label="每轮自动硬塞召回（PreInvocation Hook）">
+            <span>会话内召回去重冷却轮数</span>
+            <select id="sel-recall-dedup" style="width:auto;" onchange="changeRecallDedupTurns(this.value)">
+              <option value="0">关闭（每轮均允许重复注入）</option>
+              <option value="2">2 轮内不重复注入同条记忆</option>
+              <option value="4">4 轮内不重复注入同条记忆（推荐）</option>
+              <option value="8">8 轮内不重复注入同条记忆</option>
+              <option value="12">12 轮内不重复注入同条记忆</option>
+            </select>
+          </div>
+          <div class="kv-row">
+            <span>跨会话防污染免疫链（拦截拒答/堆栈回显/隔离会话）</span>
+            <span id="tog-pollution-guard" class="toggle-btn" role="switch" tabindex="0" aria-checked="true" onclick="toggleFlag('pollutionGuardEnabled')"></span>
+          </div>
           <div class="kv-row">
             <span>自动情景沉淀（Stop Hook）</span>
             <span id="tog-ingest" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" onclick="toggleFlag('autoIngest')"></span>
@@ -1569,6 +1583,9 @@
       setToggle("tog-briefing", cfg.projectBriefing !== false);
       setToggle("tog-recall", !!cfg.autoRecall);
       document.getElementById("sel-strictness").value = cfg.recallStrictness || "strict";
+      const selDedup = document.getElementById("sel-recall-dedup");
+      if (selDedup) selDedup.value = String(cfg.recallDedupTurns ?? 4);
+      setToggle("tog-pollution-guard", cfg.pollutionGuardEnabled !== false);
       setToggle("tog-ingest", !!cfg.autoIngest);
       setToggle("tog-auto-org", !!cfg.autoOrganize);
       const selTh = document.getElementById("sel-auto-org-th");
@@ -2468,10 +2485,18 @@
       allBtn.className = "gov-filter-pill" + (isAll ? " active" : "");
       allBtn.textContent = (isAll ? "✓ " : "") + "✦ 全部项目（一键全选）";
       allBtn.addEventListener("click", async () => {
-        await api("/api/settings", { method: "POST", body: JSON.stringify({ [configKey]: [] }) });
-        if (overview?.config) overview.config[configKey] = [];
-        renderProjectPillGroup(containerId, configKey, [], allProjects);
-        toast(configKey === "autoOrganizeProjects" ? "后台自动整理范围：全部项目" : "后台自动体检范围：全部项目");
+        if (box.dataset.saving === "1") return;
+        box.dataset.saving = "1";
+        try {
+          await api("/api/settings", { method: "POST", body: JSON.stringify({ [configKey]: [] }) });
+          if (overview?.config) overview.config[configKey] = [];
+          renderProjectPillGroup(containerId, configKey, [], allProjects);
+          toast(configKey === "autoOrganizeProjects" ? "后台自动整理范围：全部项目" : "后台自动体检范围：全部项目");
+        } catch (err) {
+          toast("保存项目范围失败：" + (err?.message || err), "error");
+        } finally {
+          box.dataset.saving = "0";
+        }
       });
       box.appendChild(allBtn);
 
@@ -2487,31 +2512,50 @@
         btn.className = "gov-filter-pill" + (active ? " active" : "");
         btn.textContent = (active ? "✓ " : "") + projName;
         btn.addEventListener("click", async () => {
-          let next;
-          if (isAll) {
-            next = [projName];
-          } else if (active) {
-            next = selected.filter((x) => x.toLowerCase() !== projName.toLowerCase());
-          } else {
-            next = [...selected, projName];
+          if (box.dataset.saving === "1") return;
+          box.dataset.saving = "1";
+          try {
+            let next;
+            if (isAll) {
+              next = [projName];
+            } else if (active) {
+              next = selected.filter((x) => x.toLowerCase() !== projName.toLowerCase());
+            } else {
+              next = [...selected, projName];
+            }
+            await api("/api/settings", { method: "POST", body: JSON.stringify({ [configKey]: next }) });
+            if (overview?.config) overview.config[configKey] = next;
+            renderProjectPillGroup(containerId, configKey, next, allProjects);
+            const label = next.length === 0 ? "全部项目" : next.join("、");
+            toast((configKey === "autoOrganizeProjects" ? "自动整理项目：" : "自动体检项目：") + label);
+          } catch (err) {
+            toast("保存项目范围失败：" + (err?.message || err), "error");
+          } finally {
+            box.dataset.saving = "0";
           }
-          await api("/api/settings", { method: "POST", body: JSON.stringify({ [configKey]: next }) });
-          if (overview?.config) overview.config[configKey] = next;
-          renderProjectPillGroup(containerId, configKey, next, allProjects);
-          const label = next.length === 0 ? "全部项目" : next.join("、");
-          toast((configKey === "autoOrganizeProjects" ? "自动整理项目：" : "自动体检项目：") + label);
         });
         box.appendChild(btn);
       }
     }
 
+    let _cachedAutoOrgProjects = [];
     async function renderAutoProjectPills(cfg) {
       try {
         const preview = await api("/api/organize/audit-preview");
-        const list = Array.isArray(preview?.projects) ? preview.projects.map((p) => p.project).filter(Boolean) : [];
-        if (list.length > 0) _cachedAutoProjects = list;
+        const auditList = Array.isArray(preview?.projects) ? preview.projects.map((p) => p.project).filter(Boolean) : [];
+        const epList = Array.isArray(preview?.episodicProjects) ? preview.episodicProjects.filter(Boolean) : [];
+        if (auditList.length > 0) _cachedAutoProjects = auditList;
+        const mergedOrg = [];
+        const seen = new Set();
+        for (const p of [...epList, ...auditList]) {
+          const key = String(p).toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          mergedOrg.push(p);
+        }
+        if (mergedOrg.length > 0) _cachedAutoOrgProjects = mergedOrg;
       } catch {}
-      renderProjectPillGroup("auto-org-proj-pills", "autoOrganizeProjects", cfg?.autoOrganizeProjects || [], _cachedAutoProjects);
+      renderProjectPillGroup("auto-org-proj-pills", "autoOrganizeProjects", cfg?.autoOrganizeProjects || [], _cachedAutoOrgProjects.length ? _cachedAutoOrgProjects : _cachedAutoProjects);
       renderProjectPillGroup("auto-audit-proj-pills", "autoKnowledgeAuditProjects", cfg?.autoKnowledgeAuditProjects || [], _cachedAutoProjects);
       syncDependentSettingsUi(cfg || overview?.config || {});
     }
@@ -2543,6 +2587,7 @@
       const autoAuditOn = Boolean(cfg.autoKnowledgeAudit);
       setSubSettingRowState("row-briefing", sessionStartOn);
       setSubSettingRowState("row-strictness", autoRecallOn);
+      setSubSettingRowState("row-recall-dedup", autoRecallOn);
       setSubSettingRowState("row-auto-org-th", autoOrgOn);
       setSubSettingRowState("row-auto-org-proj", autoOrgOn);
       setSubSettingRowState("row-auto-audit-int", autoAuditOn);
@@ -3457,6 +3502,12 @@
     async function changeStrictness(val) {
       await api("/api/settings", { method: "POST", body: JSON.stringify({ recallStrictness: val }) });
       toast("已切换自动召回匹配门槛：" + val);
+      await refreshAll();
+    }
+    async function changeRecallDedupTurns(val) {
+      const n = Number(val);
+      await api("/api/settings", { method: "POST", body: JSON.stringify({ recallDedupTurns: Number.isFinite(n) ? n : 4 }) });
+      toast(n > 0 ? `已设置会话内召回去重冷却：${n} 轮` : "已关闭会话内召回去重");
       await refreshAll();
     }
 

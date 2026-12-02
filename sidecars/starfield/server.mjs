@@ -176,13 +176,13 @@ function injectGovernanceAssets(html) {
     let out = html;
     if (cssText && out.includes("</head>")) {
       const safeCss = cssText.replace(/<\/style>/gi, "<\\/style>");
-      out = out.replace("</head>", `  <style data-gov-inline="governance.css">\n${safeCss}\n  </style>\n</head>`);
+      out = out.replace("</head>", () => `  <style data-gov-inline="governance.css">\n${safeCss}\n  </style>\n</head>`);
     }
     const bundleTag = `<script data-gov-inline="governance-bundle">\n${jsParts.join("\n")}\n</script>`;
     if (out.includes("<!-- LANXI_GOVERNANCE_BOOT -->")) {
-      out = out.replace("<!-- LANXI_GOVERNANCE_BOOT -->", bundleTag);
+      out = out.replace("<!-- LANXI_GOVERNANCE_BOOT -->", () => bundleTag);
     } else if (out.includes("</body>")) {
-      out = out.replace("</body>", `${bundleTag}\n</body>`);
+      out = out.replace("</body>", () => `${bundleTag}\n</body>`);
     }
     return out;
   } catch {
@@ -195,7 +195,7 @@ function injectSessionTokenMeta(html, token) {
   const metaTag = `<meta name="lanxi-token" content="${safeTok}" />`;
   const authShim = `<script>(function(){var m=document.querySelector('meta[name="lanxi-token"]');var t=m&&m.getAttribute('content')||'';if(!t||typeof window.fetch!=='function')return;var orig=window.fetch.bind(window);window.fetch=function(input,init){try{var u=typeof input==='string'?input:(input&&input.url)||'';if(u.indexOf('/api/')===0||u.indexOf(location.origin+'/api/')===0){init=Object.assign({},init||{});var h=new Headers(init.headers||(typeof input!=='string'&&input&&input.headers)||undefined);if(!h.has('x-codeium-sidecar-token')&&!h.has('x-sidecar-token'))h.set('X-Codeium-Sidecar-Token',t);var meth=String(init.method||(typeof input!=='string'&&input&&input.method)||'GET').toUpperCase();if(meth!=='GET'&&meth!=='HEAD'&&!h.has('content-type'))h.set('Content-Type','application/json');init.headers=h;}}catch(e){}return orig(input,init);};})();</script>`;
   if (html.includes("</head>")) {
-    return html.replace("</head>", `  ${metaTag}\n  ${authShim}\n</head>`);
+    return html.replace("</head>", () => `  ${metaTag}\n  ${authShim}\n</head>`);
   }
   return `${metaTag}\n${authShim}\n${html}`;
 }
@@ -613,7 +613,22 @@ const server = http.createServer(async (req, res) => {
 
       if (req.method === "GET" && pathname === "/api/organize/audit-preview") {
         const proj = url.searchParams.get("project") || "";
-        sendJson(res, 200, { ok: true, ...getKnowledgeAuditPreview(engine, { project: proj }) });
+        const preview = getKnowledgeAuditPreview(engine, { project: proj });
+        let episodicProjects = [];
+        try {
+          const rows = engine.db
+            .prepare(
+              `SELECT DISTINCT json_extract(extra_json, '$.project') AS p
+               FROM nodes
+               WHERE archived = 0 AND superseded_by IS NULL AND layer = 'episodic'
+                 AND json_extract(extra_json, '$.project') IS NOT NULL
+                 AND TRIM(json_extract(extra_json, '$.project')) != ''
+               ORDER BY p ASC`
+            )
+            .all();
+          episodicProjects = rows.map((r) => String(r.p || "").trim()).filter(Boolean);
+        } catch {}
+        sendJson(res, 200, { ok: true, ...preview, episodicProjects });
         return;
       }
 

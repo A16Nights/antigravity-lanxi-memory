@@ -15,6 +15,7 @@ import {
 import { filterRecallResults } from "../lib/recall-filter.mjs";
 import { ConfigStore } from "../lib/config-store.mjs";
 import { LanxiEngine } from "../lib/engine.mjs";
+import { classifyConflictDeterministic } from "../lib/conflict-resolver.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -147,7 +148,9 @@ test("pollution-guard: RecallDedupStore cools down repeated IDs and resets on /c
     assert.equal(afterCompact.size, 0);
     assert.equal(store.getRecentIds("conv-a", 6, 4).has("mem_3"), false);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch {}
   }
 });
 
@@ -260,6 +263,203 @@ test("pollution-guard: ConfigStore validates new settings and hooks enforce writ
     const msg2 = turn2?.injectSteps?.[0]?.systemMessage?.systemMessage || "";
     assert.equal(msg2.includes("蓝汐记忆去重冷却策略规范"), false, "turn 2 should skip recently injected memory");
   } finally {
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch {}
+  }
+});
+
+test("pollution-guard P1 boundaries: multiline stack stripping, retry after refusal, oversampling backfill, and decoupled audit", async () => {
+  const tmp = makeTmpDir("lanxi-pg-p1-");
+  try {
+    const cfgPath = path.join(tmp, "config.json");
+    const cfgStore = new ConfigStore(tmp, cfgPath);
+    cfgStore.updateSettings({
+      autoRecall: true,
+      autoIngest: true,
+      autoRecallMinScore: 0.1,
+      recallWindow: 6,
+      maxInjectChars: 4000,
+      pollutionGuardEnabled: true,
+      recallDedupTurns: 4,
+    });
+
+    // P1-1: 多行堆栈 transcript 在真实 stop.mjs 链路上必须保留换行后被逐行剥离，不漏洗
+    const multiStackTranscript = path.join(tmp, "multiline-stack.jsonl");
+    fs.writeFileSync(
+      multiStackTranscript,
+      JSON.stringify({
+        step_index: 5,
+        source: "MODEL",
+        content: [
+          "排查时遇到临时构建失败：",
+          "    at runBuild (D:\\proj\\build.mjs:88:12)",
+          "    at async main (D:\\proj\\index.mjs:14:5)",
+          "CategoryInfo : SecurityError",
+          "FullyQualifiedErrorId : UnauthorizedAccess",
+          "根因在于 PowerShell 策略拦截，已修复为直接调用 node --test。",
+        ].join("\n"),
+      }) + "\n",
+      "utf8"
+    );
+    runHook(
+      "hooks/stop.mjs",
+      {
+        conversationId: "conv-multiline-1",
+        lastUserInput: "帮我记录这次多行堆栈排查与最终修复结论",
+        transcriptPath: multiStackTranscript,
+      },
+      { LANXI_DATA_DIR: tmp }
+    );
+
+    // P1-2: 首轮因拒答被拦截后，用户重发同一句有效问题并拿到正常回复时，不能被 shouldIngestAndMark 误吞
+    const retryPrompt = "帮我整理蓝汐记忆跨会话防污染免疫链的核心验收清单";
+    const badTranscript = path.join(tmp, "retry-bad.jsonl");
+    fs.writeFileSync(
+      badTranscript,
+      JSON.stringify({
+        step_index: 1,
+        source: "MODEL",
+        content: "I'm sorry, but I cannot assist with this request.",
+      }) + "\n",
+      "utf8"
+    );
+    const okTranscript = path.join(tmp, "retry-ok.jsonl");
+    fs.writeFileSync(
+      okTranscript,
+      JSON.stringify({
+        step_index: 2,
+        source: "MODEL",
+        content: "已整理完蓝汐防污染验收清单：覆盖拒答拦截、堆栈清洗与会话隔离。",
+      }) + "\n",
+      "utf8"
+    );
+    runHook(
+      "hooks/stop.mjs",
+      { conversationId: "conv-retry-1", lastUserInput: retryPrompt, transcriptPath: badTranscript },
+      { LANXI_DATA_DIR: tmp }
+    );
+    runHook(
+      "hooks/stop.mjs",
+      { conversationId: "conv-retry-1", lastUserInput: retryPrompt, transcriptPath: okTranscript },
+      { LANXI_DATA_DIR: tmp }
+    );
+
+    const engine = new LanxiEngine(tmp);
+    try {
+      const nodes = engine.recall({ query: "", layers: ["episodic"], limit: 20, touch: false, detailLevel: "l0" });
+      assert.equal(nodes.length, 2, "multiline clean note and retried clean reply should both be ingested");
+      const multiNode = nodes.find((n) => n.session_id === "conv-multiline-1");
+      assert.ok(multiNode, "multiline node must exist");
+      const multiBody = engine.readMemory(multiNode.id).body || "";
+      assert.equal(multiBody.includes("at runBuild"), false, "stack frame must be stripped in real stop.mjs chain");
+      assert.equal(multiBody.includes("FullyQualifiedErrorId"), false, "PS error header must be stripped");
+      assert.equal(multiBody.includes("直接调用 node --test"), true, "resolution conclusion must be preserved");
+
+      const retryNode = nodes.find((n) => n.session_id === "conv-retry-1");
+      assert.ok(retryNode, "retried clean reply after refusal must not be swallowed by shouldIngestAndMark");
+
+      // P1-4: 库中有 8 条匹配记忆、window=6 时，第 1 轮注入 6 条，第 2 轮过采样递补剩余 2 条而非归零
+      for (let i = 1; i <= 8; i++) {
+        engine.writeMemory({
+          layer: "knowledge",
+          title: `星海过采样递补规则第${i}条`,
+          content: `星海过采样递补规则第${i}条：确保前 6 条冷却后仍能递补第 7 到第 8 条记忆。`,
+          importance: 0.7,
+          confidence: 0.85,
+        });
+      }
+    } finally {
+      engine.close();
+    }
+
+    const r1 = runHook(
+      "hooks/pre-invocation.mjs",
+      {
+        conversationId: "conv-oversample-1",
+        lastUserInput: "星海过采样递补规则冷却后如何递补记忆",
+      },
+      { LANXI_DATA_DIR: tmp }
+    );
+    const msg1 = r1?.injectSteps?.[0]?.systemMessage?.systemMessage || "";
+    const hits1 = new Set(msg1.match(/星海过采样递补规则第\d条/g) || []).size;
+    assert.equal(hits1, 6, `turn 1 should inject 6 items, got ${hits1}`);
+
+    const r2 = runHook(
+      "hooks/pre-invocation.mjs",
+      {
+        conversationId: "conv-oversample-1",
+        lastUserInput: "星海过采样递补规则前6条冷却后递补记忆",
+      },
+      { LANXI_DATA_DIR: tmp }
+    );
+    const msg2 = r2?.injectSteps?.[0]?.systemMessage?.systemMessage || "";
+    const hits2 = new Set(msg2.match(/星海过采样递补规则第\d条/g) || []).size;
+    assert.equal(hits2, 2, `turn 2 should backfill remaining 2 items via oversampling, got ${hits2}`);
+
+    // P1-3: autoIngest: false 时 Stop 钩子仍能独立拉起后台知识体检（与 autoIngest 解耦）
+    cfgStore.updateSettings({
+      autoIngest: false,
+      autoOrganize: false,
+      autoKnowledgeAudit: true,
+      ai: {
+        llmEnabled: true,
+        llmBaseUrl: "http://127.0.0.1:1/v1",
+        llmModel: "dummy-model",
+        llmApiKey: "sk-test-dummy-key-123456",
+      },
+    });
+    runHook(
+      "hooks/stop.mjs",
+      {
+        conversationId: "conv-decoupled-audit",
+        lastUserInput: "好的",
+      },
+      { LANXI_DATA_DIR: tmp }
+    );
+    const auditStatePath = path.join(tmp, "audit-state.json");
+    const lockPath = path.join(tmp, ".auto-organize.lock");
+    let spawned = false;
+    for (let i = 0; i < 30; i++) {
+      if (fs.existsSync(auditStatePath) || fs.existsSync(lockPath)) {
+        spawned = true;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.equal(spawned, true, "autoKnowledgeAudit worker should still be spawned when autoIngest is false");
+  } finally {
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch {}
+  }
+});
+
+test("pollution-guard P2: per-session dedup isolation and comma/contrast clause splitting in conflict-resolver", () => {
+  // P2-4: 不同会话独立文件存储，互不覆盖
+  const tmp = makeTmpDir("lanxi-pg-p2-");
+  try {
+    const store = new RecallDedupStore(tmp);
+    store.recordInjected("conv-win-A", 2, ["mem_a1"]);
+    store.recordInjected("conv-win-B", 2, ["mem_b1"]);
+    assert.equal(store.getRecentIds("conv-win-A", 3, 4).has("mem_a1"), true);
+    assert.equal(store.getRecentIds("conv-win-A", 3, 4).has("mem_b1"), false);
+    assert.equal(store.getRecentIds("conv-win-B", 3, 4).has("mem_b1"), true);
+    assert.equal(store.getRecentIds("conv-win-B", 3, 4).has("mem_a1"), false);
+  } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+
+  // P2-2: “不要用 localStorage，必须使用 sqlite”不应与“使用 sqlite 存储配置”误判为 contradicts
+  const res = classifyConflictDeterministic(
+    {
+      title: "配置存储规范",
+      body: "不要用 localStorage，必须使用 sqlite 存储配置",
+    },
+    {
+      title: "配置存储",
+      body: "使用 sqlite 存储配置",
+    }
+  );
+  assert.notEqual(res?.type, "contradicts", "contrast clause should not falsely trigger contradicts on sqlite");
 });
