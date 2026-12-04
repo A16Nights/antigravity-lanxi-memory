@@ -10,8 +10,11 @@ import os from "node:os";
 import http from "node:http";
 import crypto from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { LanxiEngine } from "../../lib/engine.mjs";
+import { RAW_DEFAULT_DATA_DIR } from "../../lib/engine-utils.mjs";
+import { getStorageInfo, migratePluginDataDir } from "../../lib/storage-path.mjs";
 import { testAiConnection, isMaskedPlaceholder } from "../../lib/ai-client.mjs";
 import {
   countPendingEpisodic,
@@ -32,7 +35,18 @@ const ASSET_MIME = {
   ".js": "text/javascript; charset=utf-8",
   ".mjs": "text/javascript; charset=utf-8",
 };
-const engine = new LanxiEngine();
+let engine = new LanxiEngine();
+
+function openDirectoryInExplorer(dirPath) {
+  const target = path.resolve(String(dirPath || ""));
+  if (!target) throw new Error("无效的目录路径");
+  if (!fs.existsSync(target)) fs.mkdirSync(target, { recursive: true });
+  const cmd = process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open";
+  const child = spawn(cmd, [target], { detached: true, stdio: "ignore" });
+  child.on("error", () => {});
+  child.unref();
+  return target;
+}
 
 // Real-time observable organize job manager
 let activeOrganizeJob = null;
@@ -252,6 +266,15 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === "GET" && pathname === "/storage-card.js") {
+    const jsPath = path.join(__dirname, "storage-card.js");
+    if (fs.existsSync(jsPath)) {
+      res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8" });
+      res.end(fs.readFileSync(jsPath, "utf8"));
+      return;
+    }
+  }
+
   if (pathname.startsWith("/api/")) {
     if (!checkAuth(req)) {
       sendJson(res, 401, { error: "Unauthorized" });
@@ -297,6 +320,57 @@ const server = http.createServer(async (req, res) => {
           refreshed: Boolean(rf?.ok),
           plugins: listOwnedPluginsNavState()
         });
+        return;
+      }
+      if (req.method === "GET" && pathname === "/api/storage") {
+        sendJson(res, 200, { ok: true, ...getStorageInfo("lanxi-memory", "LANXI_DATA_DIR", RAW_DEFAULT_DATA_DIR) });
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/storage/migrate") {
+        const body = await readBody(req);
+        const result = await migratePluginDataDir({
+          pluginKey: "lanxi-memory",
+          envVarName: "LANXI_DATA_DIR",
+          defaultDir: RAW_DEFAULT_DATA_DIR,
+          targetDir: body.targetDir,
+          migrate: body.migrate !== false,
+          skipPatterns: [/\.sqlite-(wal|shm)$/i, /\.lock$/i],
+          beforeCopy: () => {
+            try { engine.db?.exec("PRAGMA wal_checkpoint(TRUNCATE);"); } catch {}
+            try { engine.close(); } catch {}
+          },
+          afterSwitch: (newDir) => {
+            engine = new LanxiEngine(newDir);
+          }
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/storage/reset") {
+        const body = await readBody(req);
+        const result = await migratePluginDataDir({
+          pluginKey: "lanxi-memory",
+          envVarName: "LANXI_DATA_DIR",
+          defaultDir: RAW_DEFAULT_DATA_DIR,
+          targetDir: RAW_DEFAULT_DATA_DIR,
+          migrate: Boolean(body.migrate),
+          skipPatterns: [/\.sqlite-(wal|shm)$/i, /\.lock$/i],
+          beforeCopy: () => {
+            try { engine.db?.exec("PRAGMA wal_checkpoint(TRUNCATE);"); } catch {}
+            try { engine.close(); } catch {}
+          },
+          afterSwitch: (newDir) => {
+            engine = new LanxiEngine(newDir);
+          }
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/storage/open") {
+        const opened = openDirectoryInExplorer(
+          getStorageInfo("lanxi-memory", "LANXI_DATA_DIR", RAW_DEFAULT_DATA_DIR).currentDir
+        );
+        sendJson(res, 200, { ok: true, path: opened });
         return;
       }
       if (req.method === "GET" && pathname === "/api/overview") {

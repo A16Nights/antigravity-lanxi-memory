@@ -3,8 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { LanxiEngine } from "../lib/engine.mjs";
 import { formatStableSessionBlock } from "../lib/kv-inject.mjs";
+import { resolvePluginDataDir } from "../lib/storage-path.mjs";
 
-const DATA_DIR = process.env.LANXI_DATA_DIR || path.join(os.homedir(), ".gemini", "lanxi-memory");
+const DATA_DIR = resolvePluginDataDir(
+  "lanxi-memory",
+  "LANXI_DATA_DIR",
+  path.join(os.homedir(), ".gemini", "lanxi-memory")
+);
 const SEEN_FILE = path.join(DATA_DIR, "session-start-seen.json");
 const MAX_SEEN_ENTRIES = 200;
 
@@ -77,9 +82,9 @@ function main(input = {}) {
     const identityRows = engine.recall({
       query: "",
       layers: ["anchor", "self"],
-      limit: 3,
+      limit: 12,
       touch: false,
-      detailLevel: "l0",
+      detailLevel: "l2",
     });
     const goals = engine.listGoals().filter((g) => (g.extra?.status || "active") === "active").slice(0, 3);
     const briefing =
