@@ -1313,7 +1313,7 @@
   </div>
 
   <!-- Detail Modal -->
-  <div id="detail-modal" class="modal-backdrop hidden" onclick="if(event.target===this) closeDetailModal()">
+  <div id="detail-modal" class="modal-backdrop hidden">
     <div class="modal">
       <div class="row between">
         <strong id="d-id">节点详情</strong>
@@ -1355,7 +1355,7 @@
   </div>
 
   <!-- Consolidate Modal -->
-  <div id="consolidate-modal" class="modal-backdrop hidden" onclick="if(event.target===this) closeConsolidateModal()">
+  <div id="consolidate-modal" class="modal-backdrop hidden">
     <div class="modal">
       <div class="row between">
         <strong id="c-modal-title">凝结知识节点</strong>
@@ -1380,7 +1380,7 @@
   </div>
 
   <!-- Goal Modal -->
-  <div id="goal-modal" class="modal-backdrop hidden" onclick="if(event.target===this) closeGoalModal()">
+  <div id="goal-modal" class="modal-backdrop hidden">
     <div class="modal">
       <div class="row between">
         <strong>新建长期目标</strong>
@@ -1404,7 +1404,7 @@
   </div>
 
   <!-- Observable Instant Organize Modal -->
-  <div id="organize-modal" class="modal-backdrop hidden" onclick="if(event.target===this) minimizeOrganizeModal()">
+  <div id="organize-modal" class="modal-backdrop hidden">
     <div class="modal org-modal stack">
       <div class="row between" style="flex-wrap:wrap;gap:8px;">
         <div class="row" style="min-width:0;flex:1 1 220px;">
@@ -3827,6 +3827,7 @@
     function toggleLocalAi(key) {
       localAiState[key] = !localAiState[key];
       setToggle(key === "llmEnabled" ? "tog-llm" : "tog-emb", localAiState[key]);
+      saveAiSettings();
     }
     async function importAiFromOrchestrator() {
       try {
@@ -4165,7 +4166,7 @@
         const onKey = (e) => { if (e.key === "Escape") close(false); };
         btnCancel.onclick = () => close(false);
         btnOk.onclick = () => close(true);
-        mask.onclick = (e) => { if (e.target === mask) close(false); };
+        // 禁止点击遮罩误关弹窗（防止框选文字拖出窗口时误关）
         window.addEventListener("keydown", onKey);
         document.body.appendChild(mask);
       });
