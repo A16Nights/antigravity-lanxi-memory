@@ -1037,6 +1037,13 @@
               <option value="loose">宽松召回 (loose)</option>
             </select>
           </div>
+          <div id="row-boundary-mode" class="kv-row sub-setting" data-parent-label="每轮自动硬塞召回（PreInvocation Hook）">
+            <span title="默认使用温和背景参考头，避免高思考模型将历史召回误判为提示词注入对抗">注入块边界声明风格</span>
+            <select id="sel-boundary-mode" style="width:auto;" onchange="changeBoundaryMode(this.value)">
+              <option value="neutral">温和背景参考（默认推荐）</option>
+              <option value="strict">严格未授信声明（trust="untrusted_data"）</option>
+            </select>
+          </div>
           <div id="row-recall-dedup" class="kv-row sub-setting" data-parent-label="每轮自动硬塞召回（PreInvocation Hook）">
             <span>会话内召回去重冷却轮数</span>
             <select id="sel-recall-dedup" style="width:auto;" onchange="changeRecallDedupTurns(this.value)">
@@ -1679,6 +1686,8 @@
       setToggle("tog-briefing", cfg.projectBriefing !== false);
       setToggle("tog-recall", !!cfg.autoRecall);
       document.getElementById("sel-strictness").value = cfg.recallStrictness || "strict";
+      const selBoundary = document.getElementById("sel-boundary-mode");
+      if (selBoundary) selBoundary.value = cfg.contextBoundaryMode || "neutral";
       const selDedup = document.getElementById("sel-recall-dedup");
       if (selDedup) selDedup.value = String(cfg.recallDedupTurns ?? 4);
       setToggle("tog-pollution-guard", cfg.pollutionGuardEnabled !== false);
@@ -3815,6 +3824,12 @@
     async function changeStrictness(val) {
       await api("/api/settings", { method: "POST", body: JSON.stringify({ recallStrictness: val }) });
       toast("已切换自动召回匹配门槛：" + val);
+      await refreshAll();
+    }
+    async function changeBoundaryMode(val) {
+      const mode = val === "strict" ? "strict" : "neutral";
+      await api("/api/settings", { method: "POST", body: JSON.stringify({ contextBoundaryMode: mode }) });
+      toast(mode === "strict" ? "已切换注入块边界：严格未授信声明" : "已切换注入块边界：温和背景参考");
       await refreshAll();
     }
     async function changeRecallDedupTurns(val) {

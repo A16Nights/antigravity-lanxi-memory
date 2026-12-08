@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { LanxiEngine } from "../lib/engine.mjs";
 import { resolveAiCredentials } from "../lib/ai-client.mjs";
+import { nowSec } from "../lib/engine-utils.mjs";
 import { countPendingEpisodic } from "../lib/organizer.mjs";
 import {
   detectPollution,
@@ -120,13 +121,14 @@ function readLastTranscriptMeta(transcriptPath, maxChars = 1200) {
   if (!transcriptPath || !fs.existsSync(transcriptPath)) return { snippet: "", stepIndex: null };
   try {
     const stat = fs.statSync(transcriptPath);
-    const readSize = Math.min(stat.size, 64 * 1024);
+    const readSize = Math.min(stat.size, 128 * 1024);
     const fd = fs.openSync(transcriptPath, "r");
     const buf = Buffer.alloc(readSize);
     fs.readSync(fd, buf, 0, readSize, Math.max(0, stat.size - readSize));
     fs.closeSync(fd);
     const lines = buf.toString("utf8").split(/\r?\n/).filter(Boolean);
     let snippet = "";
+    let fallbackSnippet = "";
     let stepIndex = null;
     for (let i = lines.length - 1; i >= 0; i--) {
       try {
@@ -134,13 +136,20 @@ function readLastTranscriptMeta(transcriptPath, maxChars = 1200) {
         if (stepIndex === null && typeof obj.step_index === "number") {
           stepIndex = obj.step_index;
         }
-        if (!snippet && obj.source === "MODEL" && obj.content && String(obj.content).trim()) {
-          // 保留原始换行，交给 sanitizeIngestSnippet 逐行剥离堆栈后再折叠与截断
-          snippet = String(obj.content).trim().slice(0, maxChars);
+        if (obj.source === "MODEL" && obj.content && String(obj.content).trim()) {
+          const content = String(obj.content).trim().slice(0, maxChars);
+          const hasToolCalls = Array.isArray(obj.tool_calls) && obj.tool_calls.length > 0;
+          // 优先保留"无工具调用"的最终回应；若全部模型条目均带 tool_calls，则回退到任一非空内容
+          if (!snippet && !hasToolCalls) {
+            // 保留原始换行，交给 sanitizeIngestSnippet 逐行剥离堆栈后再折叠与截断
+            snippet = content;
+          }
+          if (!fallbackSnippet) fallbackSnippet = content;
         }
         if (snippet && stepIndex !== null) break;
       } catch {}
     }
+    if (!snippet) snippet = fallbackSnippet;
     return { snippet, stepIndex };
   } catch {}
   return { snippet: "", stepIndex: null };
@@ -173,6 +182,49 @@ function maybeAutoIngest(engine, cfg, input) {
   const safeUser = redactSecrets(userText).slice(0, 320);
   const meta = readLastTranscriptMeta(input.transcriptPath, 1200);
   const rawAssistantSnippet = redactSecrets(meta.snippet);
+
+  // 可配置的"原典保护"：完整保留本轮用户原话与回应原文（self 层），若近期已有手动精筛写入则自动让位
+  if (cfg.verbatimProtectionEnabled !== false && Array.isArray(cfg.verbatimPatterns) && cfg.verbatimPatterns.length > 0 && userText.length >= 24) {
+    if (!/```/.test(userText + "\n" + rawAssistantSnippet)) {
+      const verbatimMatched = matchesIgnoreTemplate(userText + "\n" + rawAssistantSnippet, cfg.verbatimPatterns).matched;
+      if (verbatimMatched) {
+        const recentManualSelf = engine.db
+          .prepare(
+            "SELECT created_at FROM nodes WHERE layer = 'self' AND source NOT IN ('auto-ingest', 'verbatim-ingest') AND created_at >= ? ORDER BY created_at DESC LIMIT 1"
+          )
+          .get(nowSec() - 240);
+        if (recentManualSelf) {
+          return false;
+        }
+        const fullMeta = readLastTranscriptMeta(input.transcriptPath, 12000);
+        const fullUser = redactSecrets(userText).slice(0, 12000);
+        const fullAssistant = redactSecrets(fullMeta.snippet).trim().slice(0, 12000);
+        const { shouldIngest } = engine.shouldIngestAndMark(convId, `${userText}\n---\n${fullAssistant.slice(0, 240)}`);
+        if (!shouldIngest) return false;
+        const userLabel = cfg.verbatimUserLabel || "用户原话（完整保留）";
+        const assistantLabel = cfg.verbatimAssistantLabel || "回应原话（完整保留）";
+        const titlePrefix = cfg.verbatimTitlePrefix || "原典记录";
+        const verbatimBody = fullAssistant
+          ? `**${userLabel}**：\n${fullUser}\n\n**${assistantLabel}**：\n${fullAssistant}`
+          : `**${userLabel}**：\n${fullUser}`;
+        engine.writeMemory({
+          layer: "self",
+          title: `${titlePrefix} · ${safeUser.replace(/\s+/g, " ").slice(0, 48)}`,
+          content: verbatimBody,
+          importance: 0.88,
+          confidence: 0.95,
+          project: extractProjectName(input) || undefined,
+          session_id: convId,
+          source_ref: fullMeta.stepIndex !== null ? `${convId}#${fullMeta.stepIndex}` : convId,
+          role: "both",
+          source: "verbatim-ingest",
+          tags: ["verbatim", "antigravity", ...(Array.isArray(cfg.verbatimTags) ? cfg.verbatimTags : [])],
+          extra: { verbatim: true },
+        });
+        return true;
+      }
+    }
+  }
   const assistantSnippet = pollutionGuard
     ? sanitizeIngestSnippet(rawAssistantSnippet, 400)
     : rawAssistantSnippet.replace(/\s+/g, " ").trim().slice(0, 400);

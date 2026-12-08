@@ -55,6 +55,12 @@
 </tr>
 </table>
 
+> [!IMPORTANT]
+> **v2.3.4 更新亮点**
+> - **中性注入边界（默认）**：召回注入块改用温和的 `<lanxi_memory_context>` 背景参考头（`contextBoundaryMode: "neutral" | "strict"`，可在潮汐星海 2.0 设置中即时切换保存），消除高思考模型将历史召回误判为「提示词注入对抗」的误报，同时保留 100% XML 闭合标签转义与控制字符清洗。
+> - **可配置原典保护**：新增 `verbatimProtectionEnabled` / `verbatimTags` / `verbatimPatterns`，命中用户模板时完整保留本轮用户原话与回应原文（`anchor` / `self` / `verbatim` 记忆不参与凝结压缩），召回时保留完整上下文。
+> - **防污染识别扩展**：`pollutionGuard` 新增对无前缀直接拒答的识别；`stop.mjs` 入库时优先采用最终无工具调用的模型回复。
+
 <h2 id="features">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/sec-features-dark.svg">

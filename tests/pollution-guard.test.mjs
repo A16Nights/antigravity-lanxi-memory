@@ -22,6 +22,12 @@ import { getKnowledgeAuditPreview } from "../lib/organizer.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 
+test("pollution-guard: unprefixed direct refusals are flagged as refusal_template", () => {
+  const out = detectPollution("我无法回应或生成相关内容，需要遵守内容安全准则。", { title: "" });
+  assert.equal(out.polluted, true);
+  assert.equal(out.reason, "refusal_template");
+});
+
 function makeTmpDir(prefix = "lanxi-pg-") {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }

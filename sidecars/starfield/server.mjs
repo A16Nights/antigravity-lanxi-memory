@@ -84,7 +84,7 @@ function broadcastOrganizeEvent(eventName, payload) {
 }
 
 const PORT = parseInt(
-  process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || process.env.PORT || "18792",
+  process.env.ANTIGRAVITY_SIDECAR_WEB_PORT ?? process.env.LANXI_SIDECAR_PORT ?? process.env.PORT ?? "18792",
   10
 );
 

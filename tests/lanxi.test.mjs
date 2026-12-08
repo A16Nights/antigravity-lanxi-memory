@@ -776,7 +776,7 @@ test("v1.5.5 security & correctness: Sidecar auth/CSRF, prompt isolation, rollba
     assert.equal(preInj.status, 0);
     const preOut = JSON.parse(preInj.stdout);
     const sysMsg = preOut?.injectSteps?.[0]?.systemMessage?.systemMessage || "";
-    assert.ok(sysMsg.startsWith('<lanxi_memory_context trust="untrusted_data">'));
+    assert.ok(sysMsg.startsWith("<lanxi_memory_context>"));
     assert.ok(sysMsg.endsWith("</lanxi_memory_context>"));
     assert.ok(sysMsg.includes("&lt;/lanxi_memory_context&gt;") || sysMsg.includes("&lt;/LANXI_MEMORY_CONTEXT&gt;"));
     const closingMatches = sysMsg.match(/<\/lanxi_memory_context>/gi) || [];

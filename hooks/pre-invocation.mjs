@@ -66,7 +66,7 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
       strictness,
       limit: 2,
       touch: false,
-      detailLevel: "l0",
+      detailLevel: "l2",
     })
     .filter((h) => {
       const qLower = cleanedQuery.toLowerCase();
@@ -95,6 +95,7 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
     pollutionGuard,
     quarantinedSessions,
     excludeIds,
+    verbatimTags: cfg.verbatimTags,
   });
 
   // Also search incremental-synced external knowledge sources (if configured)
@@ -109,6 +110,8 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
     items: kept,
     extHits,
     maxInjectChars,
+    boundaryMode: cfg.contextBoundaryMode || "neutral",
+    verbatimTags: cfg.verbatimTags,
   });
 
   if (block && kept.length > 0 && dedupTurns > 0) {

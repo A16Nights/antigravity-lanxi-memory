@@ -55,6 +55,12 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 </tr>
 </table>
 
+> [!IMPORTANT]
+> **v2.3.4 Highlights**
+> - **Neutral injection boundary (default)**: Recalled memory blocks now use a gentle `<lanxi_memory_context>` background-reference header (`contextBoundaryMode: "neutral" | "strict"`, switchable with instant save in Starfield 2.0 settings), eliminating false-positive "prompt-injection" alarms from high-thinking models while preserving 100% XML closing-tag escaping and control-character sanitization.
+> - **Configurable verbatim protection**: New `verbatimProtectionEnabled` / `verbatimTags` / `verbatimPatterns` keep the full original user prompt and reply verbatim when user patterns match (`anchor` / `self` / `verbatim` memories are excluded from consolidation compression), preserving full context on recall.
+> - **Expanded pollution-guard detection**: `pollutionGuard` now detects unprefixed direct refusals; `stop.mjs` prefers the final non-tool model reply when auto-ingesting.
+
 <h2 id="features">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/sec-features-en-dark.svg">

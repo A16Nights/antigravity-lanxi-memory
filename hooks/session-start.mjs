@@ -106,6 +106,7 @@ function main(input = {}) {
       briefing,
       identityRows,
       goals,
+      boundaryMode: cfg.contextBoundaryMode || "neutral",
     });
 
     markSessionStarted(convId);

@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 import { getSidebarToolDefinition, getSidebarResourceDefinition, getSidebarResourceUri, handleSidebarToolCall, buildSidebarResourceReadResult } from "./lib/sidebar-nav.mjs";
+import { createRequire } from "node:module";
 import readline from "node:readline";
 import { LanxiEngine, VALID_LAYERS } from "./lib/engine.mjs";
 import { runOrganizeSession, runKnowledgeAuditSession } from "./lib/organizer.mjs";
+
+const PKG_VERSION = createRequire(import.meta.url)("./package.json").version;
 
 const engine = new LanxiEngine();
 
@@ -380,7 +383,7 @@ async function handleLine(line) {
         sendResponse(id, {
           protocolVersion: params?.protocolVersion || "2024-11-05",
           capabilities: { tools: {}, resources: {} },
-          serverInfo: { name: "lanxi-memory", version: "2.3.1" },
+          serverInfo: { name: "lanxi-memory", version: PKG_VERSION },
         });
         break;
       case "ping":
