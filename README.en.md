@@ -56,11 +56,10 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 </table>
 
 > [!IMPORTANT]
-> **v2.4.0 Highlights**
-> - **Optional Private Verbatim Layer (`intimate`, off by default)**: Adds an isolated 8th layer `intimate` stored in `vault/intimate/` with **zero hardcoded wordlists** and disabled by default (disabling later hides UI/routing without deleting local files). Matched turns are stored verbatim and **unconditionally excluded from all external AI organizer & knowledge-audit calls**, and stay hidden during normal work sessions.
-> - **Sakura Nebula & Topbar Privacy Shield**: When enabled, renders a dedicated sakura-violet nebula in the upper-right Starfield quadrant (dark & light theme aware) with a focus chip, plus a standalone topbar toggle (`✦ 亲密可见` / `🛡 亲密已隐藏`) that instantly hides all `intimate` nodes across both canvas and stream.
-> - **Wide Rich-Text Detail Reader**: Expanded detail modal with topbar `📖 Read / ✏️ Edit` mode switch—defaults to read-only Markdown rendering (selectable text, prevents accidental edits) and switches to raw source editing on demand.
-> - **v2.3.4 Foundations Retained**: Neutral `<lanxi_memory_context>` boundary, configurable verbatim protection (`verbatimProtectionEnabled`), and expanded refusal pollution guard.
+> **v2.5.0 Highlights**
+> - **🗺️ Local Atlas (`资源地图`)**: Adds a dedicated Local Atlas tab in Starfield 2.0 to zero-dep discover your own code repositories and Antigravity plugins (extracting versions, redacted Git remotes, entry files, and automatic repo-vs-installed version drift alerts while excluding third-party plugins by default), plus manual registration of frequently used local folders, knowledge directories, and local service endpoints with custom add/remove categories.
+> - **Safe Confirmations & Auto-Freshness**: Inline double-confirm protection on removing scan roots, resources, and custom categories; silent fail-open refresh on `SessionStart` (10-minute throttle) and deduplicated in-place sync to a `structural` Atlas node; exposes the new `cg_atlas` MCP tool for instant cross-session navigation.
+> - **v2.4.0 Foundations Retained**: Optional private verbatim layer (`intimate`, zero hardcoded wordlists, off by default, excluded from all external AI paths), Sakura Nebula & topbar privacy shield, wide rich-text reader, and neutral recall boundary & pollution guard.
 
 <h2 id="features">
 <picture>
@@ -94,6 +93,7 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 - **Balanced Two-Row Header**: Clean title, status badges, and Azure Suite toolbar on row 1; 5 centered workspace tabs on row 2.
 - **🌌 Tidal Starfield**: Interactive concentric orbital Canvas graph with drag-pan, wheel-zoom, hover edge highlights, and visual linking.
 - **📜 Memory Stream, 🎯 Anchors & Goals, ⚙ Tidal Maintenance**: Filter by layer/project/retention, promote or condense candidates, batch-confirm importance (`set_importance`), and import external Markdown / Obsidian vaults read-only.
+- **🗺️ Local Atlas (v2.5.0)**: Unified workspace map for your own repos, Antigravity plugins (with version drift detection), frequently used local directories, and local services—complete with custom categories, path health dots, hide/restore, and auto-sync to `structural` memory.
 - **🛡️ Starfield 2.0 Visual Governance Workbench (v2.1.0, Zero-Dep Native ESM)**:
   - **⚖ Bidirectional Conflict Resolution Workbench**: Topbar conflict badge linked with pulsing rose `contradicts` edges on the Starfield canvas; side-by-side safe plain-text comparison of body, tags, temporal bounds, and multi-conflict counts, with one-click Keep Left / Keep Right (`supersede`), Dismiss (`dismiss`), and a 9-second Quick-Undo toast.
   - **🕒 Batch Transaction Journal Time-Machine**: Inspects `archive / supersede / merge / delete` batches with action filters, global unrolled counter, expandable pre-mutation snapshot previews, inline 6-second double-confirm rollback, and idempotent `409` handling.
