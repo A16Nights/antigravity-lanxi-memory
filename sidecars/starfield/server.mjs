@@ -275,6 +275,18 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (req.method === "GET" && pathname === "/atlas-view.js") {
+    const jsPath = path.join(__dirname, "atlas-view.js");
+    if (fs.existsSync(jsPath)) {
+      res.writeHead(200, {
+        "Content-Type": "application/javascript; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      res.end(fs.readFileSync(jsPath, "utf8"));
+      return;
+    }
+  }
+
   if (pathname.startsWith("/api/")) {
     if (!checkAuth(req)) {
       sendJson(res, 401, { error: "Unauthorized" });
@@ -1038,6 +1050,94 @@ const server = http.createServer(async (req, res) => {
       if (req.method === "POST" && pathname === "/api/settings") {
         const body = await readBody(req);
         sendJson(res, 200, engine.updateSettings(body));
+        return;
+      }
+
+      // ===== Project Atlas（本地项目 / 插件活地图）=====
+      if (req.method === "GET" && pathname === "/api/atlas") {
+        sendJson(res, 200, { ok: true, ...engine.getProjectAtlas() });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/atlas/scan") {
+        const result = engine.refreshProjectAtlas();
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/atlas/roots") {
+        const body = await readBody(req);
+        const action = String(body?.action || "").trim();
+        const dirPath = String(body?.path || "").trim();
+        let result;
+        if (action === "add") result = engine.addAtlasRoot(dirPath);
+        else if (action === "remove") result = engine.removeAtlasRoot(dirPath);
+        else throw new Error("action 必须为 add 或 remove");
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/atlas/note") {
+        const body = await readBody(req);
+        const id = String(body?.id || "").trim();
+        const note = String(body?.note ?? "");
+        if (!id) throw new Error("缺少条目 id");
+        const result = engine.setAtlasEntryNote(id, note);
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/atlas/resource") {
+        const body = await readBody(req);
+        const action = String(body?.action || "upsert").trim();
+        let result;
+        if (action === "remove") {
+          const id = String(body?.id || "").trim();
+          if (!id) throw new Error("缺少资源 id");
+          result = engine.removeAtlasResource(id);
+        } else {
+          result = engine.upsertAtlasResource({
+            id: body?.id,
+            name: body?.name,
+            kind: body?.kind,
+            path: body?.path,
+            url: body?.url,
+            description: body?.description,
+            keyFiles: body?.keyFiles,
+            tags: body?.tags,
+            note: body?.note,
+          });
+        }
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/atlas/category") {
+        const body = await readBody(req);
+        const action = String(body?.action || "add").trim();
+        let result;
+        if (action === "remove") {
+          const id = String(body?.id || "").trim();
+          if (!id) throw new Error("缺少分类 id");
+          result = engine.removeAtlasCategory(id);
+        } else {
+          const label = String(body?.label || "").trim();
+          if (!label) throw new Error("缺少分类名称 label");
+          result = engine.addAtlasCategory(label);
+        }
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/atlas/ignore") {
+        const body = await readBody(req);
+        const action = String(body?.action || "ignore").trim();
+        const id = String(body?.id || "").trim();
+        if (!id) throw new Error("缺少条目 id");
+        const result = action === "unignore"
+          ? engine.unignoreAtlasEntry(id)
+          : engine.ignoreAtlasEntry(id);
+        sendJson(res, 200, { ok: true, ...result });
         return;
       }
 

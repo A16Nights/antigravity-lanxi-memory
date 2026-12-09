@@ -77,6 +77,19 @@ function main(input = {}) {
       }
     } catch {}
 
+    // Project Atlas 轻量静默保鲜：距上次扫描超过 10 分钟则后台刷新，绝不阻塞
+    try {
+      if (cfg.atlasEnabled !== false && cfg.atlasAutoScanOnStart !== false) {
+        const atlas = engine.getProjectAtlas();
+        const stale = Math.floor(Date.now() / 1000) - (Number(atlas.state?.updatedAt) || 0) > 600;
+        const hasRoots = (atlas.config.scanRoots || []).length > 0;
+        const hasPluginsDir = fs.existsSync(path.join(os.homedir(), ".gemini", "config", "plugins"));
+        if (stale && (hasRoots || (atlas.config.includeDefaultPlugins && hasPluginsDir))) {
+          engine.refreshProjectAtlas();
+        }
+      }
+    } catch {}
+
     const overview = engine.getOverview();
     const project = extractProjectName(input);
     const identityRows = engine.recall({

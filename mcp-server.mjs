@@ -154,6 +154,26 @@ const TOOLS = [
     }
   },
   {
+    name: "cg_atlas",
+    description: "本机自有项目与常用资源活地图（Local Atlas）：查看扫描结果（get），手动重扫（scan），添加/移除扫描根目录（add_root / remove_root），设置项目备注（set_note），登记/移除本机常用资源（add_resource / remove_resource），新增/删除自定义资源分类（add_category / remove_category），隐藏/取消隐藏扫描条目（ignore / unignore）。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["get", "scan", "add_root", "remove_root", "set_note", "add_resource", "remove_resource", "add_category", "remove_category", "ignore", "unignore"], description: "操作，默认 get" },
+        path: { type: "string", description: "add_root / remove_root / add_resource 时传入目录绝对路径" },
+        id: { type: "string", description: "set_note / remove_resource / remove_category / ignore / unignore 时的条目、资源或分类 ID" },
+        label: { type: "string", description: "add_category 时传入新自定义分类的显示名称（1~24 字）" },
+        note: { type: "string", description: "set_note 时的自定义备注" },
+        name: { type: "string", description: "add_resource 时的资源名称" },
+        kind: { type: "string", enum: ["resource", "service", "repo", "plugin"], description: "add_resource 时的资源分类，默认 resource" },
+        url: { type: "string", description: "add_resource 时可选的访问地址" },
+        description: { type: "string", description: "add_resource 时的用途说明" },
+        keyFiles: { type: "array", items: { type: "string" }, description: "add_resource 时的关键文件列表" },
+        tags: { type: "array", items: { type: "string" }, description: "add_resource 时的标签列表" }
+      }
+    }
+  },
+  {
     name: "cg_reflect",
     description: "记录元认知反思或待解决问题（写入 self 或 unresolved 层，并关联 derived_from 依据节点）。",
     inputSchema: {
@@ -334,6 +354,33 @@ async function dispatchTool(name, args = {}) {
       return engine.getOverview();
     case "cg_import_vault":
       return engine.importFromVault(args.sourceDir);
+    case "cg_atlas": {
+      const action = String(args.action || "get").trim();
+      if (action === "get") return engine.getProjectAtlas();
+      if (action === "scan") return engine.refreshProjectAtlas();
+      if (action === "add_root") return engine.addAtlasRoot(String(args.path || ""));
+      if (action === "remove_root") return engine.removeAtlasRoot(String(args.path || ""));
+      if (action === "set_note") return engine.setAtlasEntryNote(String(args.id || ""), String(args.note ?? ""));
+      if (action === "add_resource") {
+        return engine.upsertAtlasResource({
+          id: args.id ? String(args.id) : undefined,
+          name: args.name,
+          kind: args.kind,
+          path: args.path,
+          url: args.url,
+          description: args.description,
+          keyFiles: args.keyFiles,
+          tags: args.tags,
+          note: args.note,
+        });
+      }
+      if (action === "add_category") return engine.addAtlasCategory(String(args.label || ""));
+      if (action === "remove_category") return engine.removeAtlasCategory(String(args.id || ""));
+      if (action === "remove_resource") return engine.removeAtlasResource(String(args.id || ""));
+      if (action === "ignore") return engine.ignoreAtlasEntry(String(args.id || ""));
+      if (action === "unignore") return engine.unignoreAtlasEntry(String(args.id || ""));
+      throw new Error(`未知 cg_atlas 动作: ${action}`);
+    }
     case "cg_rollback": {
       const action = String(args.action || (args.batchId ? "rollback" : "list")).trim();
       if (action === "list") return { batches: engine.listJournalBatches(args.limit ?? 20) };

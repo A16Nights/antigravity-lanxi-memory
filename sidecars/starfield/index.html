@@ -1050,6 +1050,7 @@
         <button class="seg-btn" data-view="stream" onclick="switchView('stream')">≋ 记忆流</button>
         <button class="seg-btn" data-view="anchors" onclick="switchView('anchors')">◈ 锚点与目标</button>
         <button class="seg-btn" data-view="maintain" onclick="switchView('maintain')">⚙ 潮汐维护 <span id="maint-badge" class="badge b-goals">0</span></button>
+        <button class="seg-btn" data-view="atlas" onclick="switchView('atlas')">🗺️ 资源地图</button>
       </div>
       <div class="gov-nav-group" role="group" aria-label="治理工作台">
         <button id="gov-conflict-btn" class="gov-nav-btn gov-conflict-pill" title="打开双向冲突裁决工作台">⚖ 冲突 <span id="gov-conflict-count" class="badge hidden">0</span></button>
@@ -1212,6 +1213,9 @@
         <div id="anchors-list" class="stack"></div>
       </div>
     </section>
+
+    <!-- VIEW 5: 项目地图（Project Atlas，由 /atlas-view.js 渲染） -->
+    <section id="view-atlas" class="stack hidden"></section>
 
     <!-- VIEW 4: 潮汐维护与设置 -->
     <section id="view-maintain" class="stack hidden">
@@ -1911,13 +1915,14 @@
     function switchView(v) {
       currentView = v;
       document.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
-      ["starfield", "stream", "anchors", "maintain"].forEach((id) => {
+      ["starfield", "stream", "anchors", "maintain", "atlas"].forEach((id) => {
         document.getElementById("view-" + id).classList.toggle("hidden", id !== v);
       });
       if (v === "starfield") loadStarfield();
       if (v === "stream") loadStream();
       if (v === "anchors") loadAnchors();
       if (v === "maintain") loadMaintain();
+      if (v === "atlas") window.LanxiAtlasView?.load();
     }
 
     async function refreshAllFromTopbar(btn) {
@@ -5190,5 +5195,6 @@
 </script>
 
 <script src="/storage-card.js"></script>
+<script src="/atlas-view.js"></script>
 </body>
 </html>
