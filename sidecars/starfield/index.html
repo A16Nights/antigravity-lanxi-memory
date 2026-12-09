@@ -216,6 +216,7 @@
     .b-episodic { background: rgba(138, 162, 189, 0.16); color: var(--muted); border-color: rgba(138, 162, 189, 0.3); }
     .b-goals { background: rgba(251, 191, 36, 0.16); color: var(--amber); border-color: rgba(251, 191, 36, 0.35); }
     .b-unresolved { background: rgba(251, 113, 133, 0.16); color: var(--rose); border-color: rgba(251, 113, 133, 0.35); }
+    .b-intimate { background: rgba(244, 114, 182, 0.16); color: #f472b6; border-color: rgba(244, 114, 182, 0.35); }
 
     /* Orbital Starfield */
     .starfield-box {
@@ -576,7 +577,162 @@
       font-weight: 700 !important;
       box-shadow: 0 0 0 1px rgba(147, 197, 253, 0.42), 0 6px 20px rgba(59, 130, 246, 0.44) !important;
     }
-    #detail-modal { z-index: 1050; }
+    #detail-modal { z-index: 1050; padding: 14px; }
+    #detail-modal .modal.detail-reader-modal {
+      width: min(980px, 95vw);
+      max-width: 95vw;
+      height: min(92vh, 920px);
+      max-height: 92vh;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow: hidden;
+      padding: 18px 20px;
+    }
+    .detail-mode-switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid var(--border);
+    }
+    html[data-theme="light"] .detail-mode-switch {
+      background: rgba(226, 232, 240, 0.72);
+    }
+    #detail-modal .detail-mode-switch button.detail-mode-btn {
+      padding: 5px 14px !important;
+      border-radius: 999px !important;
+      border: 1px solid transparent !important;
+      background: transparent !important;
+      color: var(--muted) !important;
+      font-size: 12.5px !important;
+      font-weight: 600 !important;
+      cursor: pointer !important;
+      box-shadow: none !important;
+      transition: all 0.16s ease !important;
+    }
+    #detail-modal .detail-mode-switch button.detail-mode-btn:hover {
+      color: var(--text) !important;
+      background: rgba(56, 189, 248, 0.16) !important;
+      border-color: rgba(56, 189, 248, 0.35) !important;
+    }
+    #detail-modal .detail-mode-switch button.detail-mode-btn.active {
+      color: #ffffff !important;
+      background: linear-gradient(135deg, #2563eb 0%, #3b82f6 52%, #7c3aed 100%) !important;
+      border-color: rgba(191, 219, 254, 0.92) !important;
+      box-shadow: 0 0 0 1px rgba(147, 197, 253, 0.45), 0 4px 16px rgba(59, 130, 246, 0.52) !important;
+    }
+    #detail-modal .detail-mode-switch button#d-mode-edit-btn.active {
+      background: linear-gradient(135deg, #db2777 0%, #ec4899 52%, #9333ea 100%) !important;
+      border-color: rgba(251, 207, 232, 0.92) !important;
+      box-shadow: 0 0 0 1px rgba(244, 114, 182, 0.45), 0 4px 16px rgba(236, 72, 153, 0.48) !important;
+    }
+    .detail-title-view {
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.45;
+      color: var(--text);
+      padding: 4px 2px 6px;
+      border-bottom: 1px solid var(--border);
+      user-select: text;
+      -webkit-user-select: text;
+      cursor: text;
+      word-break: break-word;
+    }
+    .detail-body-view {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 16px 20px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.42);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 14.5px;
+      line-height: 1.88;
+      letter-spacing: 0.2px;
+      user-select: text;
+      -webkit-user-select: text;
+      cursor: text;
+      word-break: break-word;
+    }
+    html[data-theme="light"] .detail-body-view {
+      background: rgba(248, 250, 252, 0.92);
+    }
+    .detail-body-view h1, .detail-body-view h2, .detail-body-view h3, .detail-body-view h4 {
+      margin: 14px 0 8px;
+      line-height: 1.4;
+      color: var(--cyan);
+      font-weight: 700;
+    }
+    .detail-body-view h1 { font-size: 19px; }
+    .detail-body-view h2 { font-size: 17px; }
+    .detail-body-view h3 { font-size: 15.5px; }
+    .detail-body-view h4 { font-size: 14.5px; opacity: 0.95; }
+    .detail-body-view > :first-child { margin-top: 0; }
+    .detail-body-view p { margin: 0 0 12px; }
+    .detail-body-view p:last-child { margin-bottom: 0; }
+    .detail-body-view strong { color: #f8fafc; font-weight: 700; }
+    html[data-theme="light"] .detail-body-view strong { color: #0f172a; }
+    .detail-body-view em { font-style: italic; opacity: 0.94; }
+    .detail-body-view ul, .detail-body-view ol {
+      margin: 6px 0 12px 22px;
+      padding: 0;
+    }
+    .detail-body-view li { margin: 4px 0; }
+    .detail-body-view blockquote {
+      margin: 10px 0 12px;
+      padding: 8px 14px;
+      border-left: 3px solid var(--cyan);
+      background: rgba(56, 189, 248, 0.08);
+      border-radius: 0 8px 8px 0;
+      color: var(--muted);
+    }
+    .detail-body-view code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--cyan);
+    }
+    .detail-body-view pre {
+      margin: 10px 0 12px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: rgba(2, 6, 23, 0.72);
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      line-height: 1.55;
+    }
+    html[data-theme="light"] .detail-body-view pre {
+      background: rgba(226, 232, 240, 0.65);
+    }
+    .detail-body-view pre code {
+      background: transparent;
+      padding: 0;
+      color: inherit;
+    }
+    .detail-body-view hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 14px 0;
+    }
+    .detail-body-view a {
+      color: var(--cyan);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    #detail-modal #d-body {
+      flex: 1;
+      min-height: 320px;
+      resize: none;
+      font-size: 13.5px;
+      line-height: 1.7;
+      padding: 12px 14px;
+    }
     .kv-row {
       display: flex;
       align-items: center;
@@ -774,6 +930,90 @@
       color: var(--cyan);
       word-break: break-all;
     }
+    /* 全局隐私护盾独立胶囊（与普通工具按钮和层级筛选行做明显视觉区分） */
+    .topbar-divider {
+      width: 1px;
+      height: 18px;
+      background: var(--border);
+      margin: 0 2px;
+      opacity: 0.75;
+    }
+    .privacy-shield-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+      cursor: pointer;
+      transition: transform 0.16s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+      background: linear-gradient(135deg, rgba(244, 114, 182, 0.20), rgba(192, 132, 252, 0.18));
+      border: 1px solid rgba(244, 114, 182, 0.55);
+      color: #f9a8d4;
+      box-shadow: 0 0 12px rgba(244, 114, 182, 0.18);
+    }
+    .privacy-shield-btn:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 16px rgba(244, 114, 182, 0.34);
+      border-color: rgba(244, 114, 182, 0.85);
+    }
+    .privacy-shield-btn:active { transform: translateY(0) scale(0.98); }
+    .privacy-shield-btn .shield-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #f472b6, #c084fc);
+      box-shadow: 0 0 8px rgba(244, 114, 182, 0.9);
+      flex-shrink: 0;
+    }
+    .privacy-shield-btn.is-hidden-mode {
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(234, 88, 12, 0.18));
+      border-color: rgba(251, 191, 36, 0.72);
+      color: #fde68a;
+      box-shadow: 0 0 14px rgba(245, 158, 11, 0.25);
+    }
+    .privacy-shield-btn.is-hidden-mode:hover {
+      box-shadow: 0 4px 18px rgba(245, 158, 11, 0.40);
+      border-color: rgba(251, 191, 36, 0.95);
+    }
+    .privacy-shield-btn.is-hidden-mode .shield-dot {
+      background: #fbbf24;
+      box-shadow: 0 0 8px rgba(251, 191, 36, 0.95);
+    }
+    html[data-theme="light"] .privacy-shield-btn {
+      background: linear-gradient(135deg, rgba(236, 72, 153, 0.13), rgba(168, 85, 247, 0.12));
+      border-color: rgba(219, 39, 119, 0.48);
+      color: #be185d;
+      box-shadow: 0 2px 10px rgba(236, 72, 153, 0.14);
+    }
+    html[data-theme="light"] .privacy-shield-btn:hover {
+      background: linear-gradient(135deg, rgba(236, 72, 153, 0.20), rgba(168, 85, 247, 0.18));
+      box-shadow: 0 4px 14px rgba(219, 39, 119, 0.24);
+    }
+    html[data-theme="light"] .privacy-shield-btn.is-hidden-mode {
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(217, 119, 6, 0.14));
+      border-color: rgba(217, 119, 6, 0.65);
+      color: #92400e;
+      box-shadow: 0 2px 10px rgba(217, 119, 6, 0.18);
+    }
+    .star-chip-intimate {
+      border-color: rgba(244, 114, 182, 0.45) !important;
+    }
+    .star-chip-intimate.active {
+      background: linear-gradient(135deg, rgba(244, 114, 182, 0.28), rgba(192, 132, 252, 0.24)) !important;
+      border-color: rgba(244, 114, 182, 0.85) !important;
+      color: #fbcfe8 !important;
+    }
+    html[data-theme="light"] .star-chip-intimate.active {
+      background: linear-gradient(135deg, rgba(236, 72, 153, 0.20), rgba(168, 85, 247, 0.18)) !important;
+      color: #9d174d !important;
+    }
+    .star-chip-intimate.is-shielded {
+      opacity: 0.45;
+      text-decoration: line-through;
+    }
   </style>
 </head>
 <body>
@@ -792,6 +1032,11 @@
       </div>
 
       <div class="row">
+        <button id="hide-intimate-btn" class="privacy-shield-btn" onclick="toggleHideIntimate()" title="切换亲密星云与记录的全局显隐（开启后画布与列表立即隐身）">
+          <span class="shield-dot"></span>
+          <span class="shield-label">✦ 亲密可见</span>
+        </button>
+        <span id="topbar-intimate-divider" class="topbar-divider" aria-hidden="true"></span>
         <button id="refresh-all-btn" class="sm" onclick="refreshAllFromTopbar(this)" title="刷新星海图谱、记忆流、待维护与治理角标">↻ 刷新</button>
         <button id="theme-btn" class="sm" onclick="toggleTheme()">🌙 深海</button>
         <button class="sm" onclick="copyWebUrl()" title="复制浏览器全屏访问地址">全屏地址</button>
@@ -842,6 +1087,7 @@
             <span class="star-chip" data-orbit="core" onclick="setStarOrbitFilter('core')"><span class="star-dot" style="background:#818cf8"></span>内核：定海锚点</span>
             <span class="star-chip" data-orbit="mid" onclick="setStarOrbitFilter('mid')"><span class="star-dot" style="background:#22d3ee"></span>中环：涨潮知识</span>
             <span class="star-chip" data-orbit="outer" onclick="setStarOrbitFilter('outer')"><span class="star-dot" style="background:#94a3b8"></span>外带：退潮情景</span>
+            <span class="star-chip star-chip-intimate" id="star-chip-intimate" data-orbit="intimate" onclick="setStarOrbitFilter('intimate')"><span class="star-dot" style="background:linear-gradient(135deg,#f472b6,#c084fc)"></span>亲密星云</span>
           </div>
           <div id="star-tooltip" class="star-tooltip hidden"></div>
           <div class="star-hint">滚轮缩放 · 拖拽平移 · 悬停聚焦 · 点击查看</div>
@@ -917,6 +1163,7 @@
           <button class="tab pill-filter" data-layer="episodic" onclick="setLayerFilter('episodic')">episodic 情景</button>
           <button class="tab pill-filter" data-layer="goals" onclick="setLayerFilter('goals')">goals 目标</button>
           <button class="tab pill-filter" data-layer="unresolved" onclick="setLayerFilter('unresolved')">unresolved 待决</button>
+          <button class="tab pill-filter" data-layer="intimate" onclick="setLayerFilter('intimate')">intimate 亲密</button>
           <button class="tab pill-filter" data-layer="archive" onclick="setLayerFilter('archive')">已归档</button>
         </div>
       </div>
@@ -1095,6 +1342,25 @@
               <button class="btn-ghost" type="button" style="font-size:11px;padding:2px 8px;" onclick="addIgnoreTemplate('【QQ唤醒】')">+ 【QQ唤醒】</button>
             </div>
             <div id="ignore-template-pills" class="gov-filter-pills"></div>
+          </div>
+          <div class="kv-row">
+            <div>
+              <span>启用 <code>intimate</code> 亲密原典分类（本地零外发，默认关闭）</span>
+              <div class="muted" style="font-size:11px;margin-top:2px;">关闭后不会删除已保存的本地数据，仅隐藏星云/入口并停用自动分流与召回</div>
+            </div>
+            <span id="tog-intimate-feature" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" onclick="toggleIntimateFeature()"></span>
+          </div>
+          <div id="row-intimate-guard" class="kv-row sub-setting" data-parent-label="启用 intimate 亲密原典分类">
+            <span>亲密内容自动分流与按需唤醒守卫</span>
+            <span id="tog-intimate-guard" class="toggle-btn" role="switch" tabindex="0" aria-checked="true" onclick="toggleFlag('intimateGuardEnabled')"></span>
+          </div>
+          <div id="row-intimate-rules" class="kv-row sub-setting" data-parent-label="启用 intimate 亲密原典分类及守卫" style="flex-direction:column;align-items:stretch;gap:6px;">
+            <span class="muted">本地私密分流规则（仅保存在本机 <code>config.json</code>，支持单条/逗号顿号批量输入多个关键词，或 <code>/(词A|词B)/i</code> 正则；命中自动完整写入 <code>vault/intimate/</code> 且绝不发给外部模型）</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <input id="inp-intimate-pattern" type="text" placeholder="输入关键词（支持逗号/顿号一次填多个）或 /(词A|词B)/i，回车添加" style="flex:1;min-width:180px;" onkeydown="if(event.key==='Enter'){event.preventDefault();addManualIntimatePattern();}" />
+              <button class="btn-ghost" type="button" onclick="addManualIntimatePattern()">+ 添加规则</button>
+            </div>
+            <div id="intimate-pattern-pills" class="gov-filter-pills"></div>
           </div>
           <div class="kv-row">
             <span>后台自动整理情景（需开启聊天模型）</span>
@@ -1304,6 +1570,7 @@
           <option value="structural">structural 架构</option>
           <option value="episodic">episodic 情景</option>
           <option value="self">self 自我认知</option>
+          <option value="intimate">intimate 亲密原典</option>
           <option value="anchor">anchor 永久锚点</option>
           <option value="unresolved">unresolved 待解决</option>
         </select>
@@ -1321,20 +1588,29 @@
 
   <!-- Detail Modal -->
   <div id="detail-modal" class="modal-backdrop hidden">
-    <div class="modal">
-      <div class="row between">
-        <strong id="d-id">节点详情</strong>
-        <button class="sm" onclick="closeDetailModal()">关闭</button>
+    <div class="modal detail-reader-modal">
+      <div class="row between" style="flex-shrink:0;gap:10px;flex-wrap:wrap;">
+        <strong id="d-id" style="font-size:13px;opacity:0.9;">节点详情</strong>
+        <div class="row" style="gap:8px;">
+          <div class="detail-mode-switch" role="tablist" aria-label="阅读与编辑模式切换">
+            <button id="d-mode-read-btn" class="detail-mode-btn active" type="button" role="tab" aria-selected="true" onclick="setDetailMode('read')">📖 阅读</button>
+            <button id="d-mode-edit-btn" class="detail-mode-btn" type="button" role="tab" aria-selected="false" onclick="setDetailMode('edit')">✏️ 编辑</button>
+          </div>
+          <button class="sm" onclick="closeDetailModal()">关闭</button>
+        </div>
       </div>
-      <div class="row" id="d-badges"></div>
-      <input id="d-title" placeholder="标题" />
-      <textarea id="d-body"></textarea>
-      <div class="row">
+      <div class="row" id="d-badges" style="flex-shrink:0;flex-wrap:wrap;"></div>
+      <div id="d-title-view" class="detail-title-view" style="flex-shrink:0;"></div>
+      <input id="d-title" class="hidden" placeholder="标题" style="flex-shrink:0;" />
+      <div id="d-body-view" class="detail-body-view"></div>
+      <textarea id="d-body" class="hidden"></textarea>
+      <div id="d-meta-edit-row" class="row hidden" style="flex-shrink:0;">
         <span class="muted">重要度：</span>
         <input id="d-imp" type="number" min="0" max="1" step="0.05" style="width:95px;" />
         <select id="d-layer" style="width:160px;">
           <option value="anchor">anchor</option>
           <option value="self">self</option>
+          <option value="intimate">intimate 亲密原典</option>
           <option value="structural">structural</option>
           <option value="knowledge">knowledge</option>
           <option value="episodic">episodic</option>
@@ -1342,13 +1618,13 @@
           <option value="unresolved">unresolved</option>
         </select>
       </div>
-      <div id="d-source-row" class="row between hidden" style="padding:6px 10px;border-radius:8px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.22);">
+      <div id="d-source-row" class="row between hidden" style="flex-shrink:0;padding:6px 10px;border-radius:8px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.22);">
         <span id="d-source-text" class="muted" style="font-size:12px;word-break:break-all;"></span>
         <button class="sm" onclick="copyDetailSource()">复制会话 ID</button>
       </div>
-      <div id="d-edges" class="muted"></div>
-      <div class="row between">
-        <div class="row">
+      <div id="d-edges" class="muted" style="flex-shrink:0;font-size:12px;"></div>
+      <div class="row between" style="flex-shrink:0;flex-wrap:wrap;gap:8px;">
+        <div class="row" style="flex-wrap:wrap;gap:6px;">
           <button id="d-touch-btn" class="sm" onclick="touchDetail()">涨潮强化</button>
           <button id="d-promote-btn" class="sm" onclick="promoteDetail()">晋升知识层</button>
           <button id="d-rollback-btn" class="sm hidden" onclick="rollbackDetail()">⏪ 回滚上一版</button>
@@ -1356,7 +1632,7 @@
           <button id="d-forget-btn" class="sm danger" onclick="forgetDetail()">显式归档</button>
           <button id="d-delete-btn" class="sm danger" onclick="deleteDetail()">永久删除</button>
         </div>
-        <button class="primary sm" onclick="saveDetail()">保存修改</button>
+        <button id="d-save-btn" class="primary sm hidden" onclick="saveDetail()">保存修改</button>
       </div>
     </div>
   </div>
@@ -1693,6 +1969,10 @@
       setToggle("tog-pollution-guard", cfg.pollutionGuardEnabled !== false);
       setToggle("tog-ingest", !!cfg.autoIngest);
       setToggle("tog-template-filter", cfg.ingestTemplateFilterEnabled !== false);
+      setToggle("tog-intimate-feature", cfg.intimateFeatureEnabled === true);
+      setToggle("tog-intimate-guard", cfg.intimateGuardEnabled !== false);
+      syncIntimateFeatureUi(cfg);
+      renderIntimatePatterns(cfg);
       renderQuarantinedSessions(cfg);
       renderIgnoreTemplates(cfg);
       if (!recentSessionsLoaded) loadRecentSessions(false);
@@ -1805,6 +2085,7 @@
         return;
       }
       for (const m of items) {
+        if (isIntimateEffectivelyHidden() && m.layer === "intimate") continue;
         const retPct = Math.round((m.retention ?? 1) * 100);
         const isArchived = m.lifecycle_state === "archived";
         const div = document.createElement("div");
@@ -1842,6 +2123,7 @@
 
     // Orbital Starfield Canvas
     function classifyStarOrbit(n) {
+      if (n.layer === "intimate") return "intimate";
       if (n.protected || n.layer === "anchor" || n.layer === "self" || n.layer === "goals") return "core";
       if (n.layer === "episodic") return "outer";
       return "mid";
@@ -1868,7 +2150,28 @@
     }
 
     async function loadStarfield() {
-      starGraph = await api("/api/graph?limit=96");
+      const [g, intRes] = await Promise.all([
+        api("/api/graph?limit=96"),
+        intimateFeatureEnabled
+          ? api("/api/memories?layer=intimate&lifecycle=active&limit=40").catch(() => ({ items: [] }))
+          : Promise.resolve({ items: [] }),
+      ]);
+      const nodes = Array.isArray(g?.nodes) ? [...g.nodes] : [];
+      const seen = new Set(nodes.map((n) => n.id));
+      for (const m of intRes?.items || []) {
+        if (!m || !m.id || seen.has(m.id)) continue;
+        seen.add(m.id);
+        nodes.push({
+          id: m.id,
+          layer: "intimate",
+          title: m.title,
+          importance: m.importance ?? 0.85,
+          protected: m.protected ? 1 : 0,
+          deg: 0,
+          retention: m.retention ?? 1,
+        });
+      }
+      starGraph = { ...g, nodes };
       layoutStarfield();
       drawStarfield();
     }
@@ -1888,10 +2191,16 @@
         mid:   { minR: maxR * 0.43, maxR: maxR * 0.67, items: [] },
         outer: { minR: maxR * 0.74, maxR: maxR * 0.96, items: [] },
       };
+      const intimateItems = [];
 
       for (const n of starGraph.nodes || []) {
+        if (isIntimateEffectivelyHidden() && n.layer === "intimate") continue;
         const orbit = classifyStarOrbit(n);
-        bands[orbit].items.push(n);
+        if (orbit === "intimate") {
+          intimateItems.push(n);
+        } else {
+          bands[orbit].items.push(n);
+        }
       }
 
       const pts = [];
@@ -1918,6 +2227,31 @@
             wx: Math.cos(angle) * r,
             wy: Math.sin(angle) * r,
             rad: Math.min(8.5, 4.2 + imp * 3.0 + Math.min(2, deg * 0.5)),
+          });
+        }
+      }
+
+      // 专属樱花粉紫星云团：优雅聚落于星海右上方独立象限
+      if (intimateItems.length > 0) {
+        const nebCx = Math.max(maxR * 0.88, Math.min(w * 0.32, maxR * 1.15));
+        const nebCy = -maxR * 0.42;
+        const nebMaxR = Math.max(38, Math.min(74, 24 + intimateItems.length * 3.4));
+        for (let i = 0; i < intimateItems.length; i++) {
+          const n = intimateItems[i];
+          const t = intimateItems.length <= 1 ? 0 : (i + 0.4) / intimateItems.length;
+          const lr = Math.sqrt(t) * nebMaxR;
+          const ang = i * goldenAngle + 0.6;
+          const imp = Number(n.importance || 0.85);
+          pts.push({
+            ...n,
+            orbit: "intimate",
+            isNebula: true,
+            nebCx,
+            nebCy,
+            nebMaxR,
+            wx: nebCx + Math.cos(ang) * lr,
+            wy: nebCy + Math.sin(ang) * lr,
+            rad: Math.min(8.6, 5.0 + imp * 2.4),
           });
         }
       }
@@ -1950,6 +2284,16 @@
           }
         }
         for (const p of pts) {
+          if (p.isNebula) {
+            const dx = p.wx - p.nebCx;
+            const dy = p.wy - p.nebCy;
+            const dist = Math.hypot(dx, dy) || 0.001;
+            if (dist > p.nebMaxR) {
+              p.wx = p.nebCx + (dx / dist) * p.nebMaxR;
+              p.wy = p.nebCy + (dy / dist) * p.nebMaxR;
+            }
+            continue;
+          }
           const curR = Math.hypot(p.wx, p.wy) || 0.001;
           const clampedR = Math.max(p.minR, Math.min(p.maxR, curR));
           if (clampedR !== curR) {
@@ -2018,15 +2362,61 @@
       ctx.restore();
 
       const posMap = new Map();
+      const intimatePts = [];
       for (const p of starPoints) {
         const visibleByFilter = starOrbitFilter === "all" || p.orbit === starOrbitFilter;
-        posMap.set(p.id, {
+        const entry = {
           sx: cx + p.wx * cam.zoom,
           sy: cy + p.wy * cam.zoom,
           r: p.rad * Math.max(0.75, Math.min(1.45, Math.sqrt(cam.zoom))),
           visibleByFilter,
           p,
-        });
+        };
+        posMap.set(p.id, entry);
+        if (p.layer === "intimate") intimatePts.push(entry);
+      }
+
+      // 渲染专属樱花粉紫星云柔光（深浅双主题精调）
+      if (!isIntimateEffectivelyHidden() && intimatePts.length > 0) {
+        const sumX = intimatePts.reduce((acc, it) => acc + it.sx, 0);
+        const sumY = intimatePts.reduce((acc, it) => acc + it.sy, 0);
+        const ncx = sumX / intimatePts.length;
+        const ncy = sumY / intimatePts.length;
+        const maxSpan = intimatePts.reduce((mx, it) => Math.max(mx, Math.hypot(it.sx - ncx, it.sy - ncy)), 24);
+        const nebR = Math.max(58 * cam.zoom, maxSpan + 38 * cam.zoom);
+        const nebAlpha = starOrbitFilter === "all" || starOrbitFilter === "intimate" ? 1 : 0.22;
+
+        ctx.save();
+        ctx.globalAlpha = nebAlpha;
+        const grad = ctx.createRadialGradient(ncx, ncy, nebR * 0.08, ncx, ncy, nebR * 1.18);
+        if (isLight) {
+          grad.addColorStop(0, "rgba(236, 72, 153, 0.26)");
+          grad.addColorStop(0.52, "rgba(168, 85, 247, 0.15)");
+          grad.addColorStop(1, "rgba(168, 85, 247, 0)");
+        } else {
+          grad.addColorStop(0, "rgba(244, 114, 182, 0.32)");
+          grad.addColorStop(0.52, "rgba(192, 132, 252, 0.18)");
+          grad.addColorStop(1, "rgba(192, 132, 252, 0)");
+        }
+        ctx.beginPath();
+        ctx.arc(ncx, ncy, nebR * 1.18, 0, Math.PI * 2);
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        ctx.setLineDash([4, 5]);
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = isLight ? "rgba(219, 39, 119, 0.46)" : "rgba(244, 114, 182, 0.52)";
+        ctx.beginPath();
+        ctx.arc(ncx, ncy, nebR * 0.88, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.font = "600 10.5px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillStyle = isLight ? "rgba(190, 24, 93, 0.88)" : "rgba(249, 168, 212, 0.92)";
+        ctx.fillText(`✦ 亲密星云 (${intimatePts.length})`, ncx, ncy - nebR * 0.88 - 7);
+        ctx.textAlign = "left";
+        ctx.restore();
       }
 
       // Hover neighbor set for interactive spotlight
@@ -2093,6 +2483,7 @@
         episodic: "#94a3b8",
         goals: "#fbbf24",
         unresolved: "#fb7185",
+        intimate: isLight ? "#db2777" : "#f472b6",
       };
 
       // Draw star nodes
@@ -2118,8 +2509,10 @@
           ctx.fill();
         } else if (isHovered || (p.protected && visibleByFilter && !hoveredStarId)) {
           ctx.beginPath();
-          ctx.arc(sx, sy, r + (isHovered ? 6 : 3.2), 0, Math.PI * 2);
-          ctx.fillStyle = isHovered ? "rgba(56, 189, 248, 0.28)" : "rgba(129, 140, 248, 0.16)";
+          ctx.arc(sx, sy, r + (isHovered ? 6 : (p.layer === "intimate" ? 4.4 : 3.2)), 0, Math.PI * 2);
+          ctx.fillStyle = p.layer === "intimate"
+            ? (isLight ? "rgba(236, 72, 153, 0.24)" : "rgba(244, 114, 182, 0.30)")
+            : (isHovered ? "rgba(56, 189, 248, 0.28)" : "rgba(129, 140, 248, 0.16)");
           ctx.fill();
         }
 
@@ -2406,6 +2799,151 @@
       toast(`已清空全部 ${res.deleted || 0} 条归档记忆`);
       await refreshAll();
     }
+
+    // 亲密原典分类总开关（默认关闭；关闭后保留本地已有数据，仅隐藏入口与停用使用）
+    let intimateFeatureEnabled = false;
+    // 「隐藏亲密」隐私护盾：localStorage 持久化，开启时画布与节点列表立即隐藏 intimate 层
+    let hideIntimate = false;
+    try { hideIntimate = localStorage.getItem("lanxi_hide_intimate") === "1"; } catch {}
+    function isIntimateEffectivelyHidden() {
+      return !intimateFeatureEnabled || hideIntimate;
+    }
+    function syncIntimateFeatureUi(cfg = overview?.config || {}) {
+      intimateFeatureEnabled = cfg.intimateFeatureEnabled === true;
+      const show = intimateFeatureEnabled;
+      const topBtn = document.getElementById("hide-intimate-btn");
+      const topDiv = document.getElementById("topbar-intimate-divider");
+      const starChip = document.getElementById("star-chip-intimate");
+      if (topBtn) topBtn.classList.toggle("hidden", !show);
+      if (topDiv) topDiv.classList.toggle("hidden", !show);
+      if (starChip) starChip.classList.toggle("hidden", !show);
+      document.querySelectorAll('#layer-pills .pill-filter[data-layer="intimate"]').forEach((el) => {
+        el.classList.toggle("hidden", !show);
+      });
+      document.querySelectorAll('option[value="intimate"]').forEach((el) => {
+        el.hidden = !show;
+        el.disabled = !show;
+      });
+      const rowGuard = document.getElementById("row-intimate-guard");
+      const rowRules = document.getElementById("row-intimate-rules");
+      if (rowGuard) rowGuard.classList.toggle("hidden", !show);
+      if (rowRules) rowRules.classList.toggle("hidden", !show || cfg.intimateGuardEnabled === false);
+      if (!show) {
+        if (typeof starOrbitFilter !== "undefined" && starOrbitFilter === "intimate") {
+          setStarOrbitFilter("all");
+        }
+        if (typeof layerFilter !== "undefined" && layerFilter === "intimate") {
+          setLayerFilter("");
+        }
+      }
+      syncHideIntimateBtn();
+    }
+    function syncHideIntimateBtn() {
+      const btn = document.getElementById("hide-intimate-btn");
+      if (btn) {
+        btn.classList.toggle("is-hidden-mode", hideIntimate);
+        const lbl = btn.querySelector(".shield-label");
+        if (lbl) lbl.textContent = hideIntimate ? "🛡 亲密已隐藏" : "✦ 亲密可见";
+      }
+      const chip = document.getElementById("star-chip-intimate");
+      if (chip) chip.classList.toggle("is-shielded", hideIntimate);
+    }
+    async function toggleIntimateFeature() {
+      const next = !intimateFeatureEnabled;
+      intimateFeatureEnabled = next;
+      if (overview && overview.config) overview.config.intimateFeatureEnabled = next;
+      setToggle("tog-intimate-feature", next);
+      syncIntimateFeatureUi(overview?.config || { intimateFeatureEnabled: next });
+      try {
+        await api("/api/settings", { method: "POST", body: JSON.stringify({ intimateFeatureEnabled: next }) });
+        toast(next ? "已启用 intimate 亲密原典分类" : "已关闭 intimate 亲密原典分类（已有本地数据安全保留）");
+        await loadStarfield();
+        if (typeof loadStream === "function") loadStream(false);
+        if (typeof refreshOverview === "function") await refreshOverview();
+      } catch (e) {
+        toast("保存开关失败：" + e.message);
+      }
+    }
+    function renderIntimatePatterns(cfg = overview?.config || {}) {
+      const box = document.getElementById("intimate-pattern-pills");
+      if (!box) return;
+      const list = Array.isArray(cfg.intimatePatterns) ? cfg.intimatePatterns : [];
+      if (list.length === 0) {
+        box.innerHTML = '<span class="muted" style="font-size:11.5px;">暂无自定义分流规则（可在上方添加关键词或 /正则/i）</span>';
+        return;
+      }
+      box.innerHTML = list.map((tpl, idx) =>
+        `<span class="gov-filter-pill" style="display:inline-flex;align-items:center;gap:5px;max-width:100%;">
+          <code style="font-size:11px;word-break:break-all;">${esc(tpl)}</code>
+          <button type="button" class="btn-ghost" style="padding:0 4px;font-size:11px;line-height:1.2;" title="移除此规则" onclick="removeIntimatePattern(${idx})">✕</button>
+        </span>`
+      ).join("");
+    }
+    function parseIntimatePatternInput(raw) {
+      const val = String(raw || "").trim();
+      if (!val) return [];
+      // 正则表达式（如 /(词A|词B)/i）整条保留，不按逗号拆分（避免拆断 {1,3} 量词）
+      if (/^\/.+\/[gimsuvy]*$/.test(val)) return [val];
+      return val
+        .split(/[,，、;；\r\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    async function addManualIntimatePattern() {
+      const inp = document.getElementById("inp-intimate-pattern");
+      const items = parseIntimatePatternInput(inp?.value || "");
+      if (items.length === 0) return;
+      const cur = Array.isArray(overview?.config?.intimatePatterns) ? [...overview.config.intimatePatterns] : [];
+      let added = 0;
+      for (const item of items) {
+        if (!cur.includes(item)) {
+          cur.push(item);
+          added += 1;
+        }
+      }
+      if (added === 0) {
+        if (inp) inp.value = "";
+        toast("规则已存在，未重复添加");
+        return;
+      }
+      try {
+        const res = await api("/api/settings", { method: "POST", body: JSON.stringify({ intimatePatterns: cur }) });
+        if (overview && overview.config) overview.config.intimatePatterns = res?.config?.intimatePatterns || cur;
+        if (inp) inp.value = "";
+        renderIntimatePatterns(overview?.config || {});
+        toast(added > 1 ? `已批量添加 ${added} 条亲密分流规则` : "已添加亲密分流规则");
+      } catch (e) {
+        toast("添加规则失败：" + e.message);
+      }
+    }
+    async function removeIntimatePattern(idx) {
+      const cur = Array.isArray(overview?.config?.intimatePatterns) ? [...overview.config.intimatePatterns] : [];
+      cur.splice(idx, 1);
+      try {
+        const res = await api("/api/settings", { method: "POST", body: JSON.stringify({ intimatePatterns: cur }) });
+        if (overview && overview.config) overview.config.intimatePatterns = res?.config?.intimatePatterns || cur;
+        renderIntimatePatterns(overview?.config || {});
+        toast("已移除亲密分流规则");
+      } catch (e) {
+        toast("移除规则失败：" + e.message);
+      }
+    }
+    function toggleHideIntimate() {
+      hideIntimate = !hideIntimate;
+      try { localStorage.setItem("lanxi_hide_intimate", hideIntimate ? "1" : "0"); } catch {}
+      if (hideIntimate && typeof starOrbitFilter !== "undefined" && starOrbitFilter === "intimate") {
+        setStarOrbitFilter("all");
+      }
+      syncHideIntimateBtn();
+      if (typeof layoutStarfield === "function" && typeof drawStarfield === "function") {
+        layoutStarfield();
+        drawStarfield();
+      }
+      if (typeof loadStream === "function") {
+        loadStream(false);
+      }
+    }
+    syncIntimateFeatureUi({ intimateFeatureEnabled: false });
 
     function setLayerFilter(layer) {
       layerFilter = layer;
@@ -3464,6 +4002,7 @@
         return;
       }
       for (const m of items) {
+        if (isIntimateEffectivelyHidden() && m.layer === "intimate") continue;
         const div = document.createElement("div");
         div.className = "feed-item";
         const checked = selectedIds.has(m.id) ? "checked" : "";
@@ -3591,7 +4130,7 @@
       el.title = tip;
       el.setAttribute("aria-label", tip);
     }
-    const DEFAULT_TRUE_FLAGS = new Set(["autoSessionStart", "projectBriefing", "pollutionGuardEnabled", "ingestTemplateFilterEnabled"]);
+    const DEFAULT_TRUE_FLAGS = new Set(["autoSessionStart", "projectBriefing", "pollutionGuardEnabled", "ingestTemplateFilterEnabled", "intimateGuardEnabled"]);
     let recentSessionsCache = [];
     let recentSessionsLoaded = false;
 
@@ -4058,6 +4597,7 @@
       document.getElementById("d-body").value = detailNode.body || "";
       document.getElementById("d-imp").value = detailNode.importance ?? 0.5;
       document.getElementById("d-layer").value = detailNode.layer || "knowledge";
+      setDetailMode("read");
       const outStr = (detailNode.outgoing || []).map((e) => `→ ${e.relation} → ${e.target_id}`).join("；");
       const inStr = (detailNode.incoming || []).map((e) => `← ${e.relation} ← ${e.source_id}`).join("；");
       document.getElementById("d-edges").textContent = [outStr, inStr].filter(Boolean).join(" | ") || "暂无图谱连边";
@@ -4119,6 +4659,137 @@
       } catch (e) {
         toast("回滚失败: " + e.message);
       }
+    }
+    let detailViewMode = "read";
+    function formatInlineMd(raw) {
+      let s = esc(raw || "");
+      // Inline code first so markdown symbols inside code stay untouched
+      const codeSlots = [];
+      s = s.replace(/`([^`]+)`/g, (_, code) => {
+        const idx = codeSlots.length;
+        codeSlots.push(`<code>${code}</code>`);
+        return `@@CODE_SLOT_${idx}@@`;
+      });
+      // Links [label](https://... or file:///...)
+      s = s.replace(/\[([^\]]+)\]\(((?:https?:\/\/|file:\/\/\/)[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+      // Bold and italic
+      s = s.replace(/\*\*([^*]+?)\*\*/g, "<strong>$1</strong>");
+      s = s.replace(/(^|[^*])\*([^*\n]+?)\*/g, "$1<em>$2</em>");
+      s = s.replace(/@@CODE_SLOT_(\d+)@@/g, (_, idx) => codeSlots[Number(idx)] || "");
+      return s;
+    }
+    function renderDetailMarkdown(mdText) {
+      const text = String(mdText || "").replace(/\r\n/g, "\n");
+      if (!text.trim()) return '<p class="muted">（暂无正文内容）</p>';
+      const lines = text.split("\n");
+      const html = [];
+      let inCode = false;
+      let codeBuf = [];
+      let listTag = "";
+      let paraBuf = [];
+      const flushPara = () => {
+        if (paraBuf.length === 0) return;
+        html.push(`<p>${paraBuf.map((l) => formatInlineMd(l)).join("<br>")}</p>`);
+        paraBuf = [];
+      };
+      const closeList = () => {
+        if (!listTag) return;
+        html.push(`</${listTag}>`);
+        listTag = "";
+      };
+      for (const line of lines) {
+        if (/^\s*```/.test(line)) {
+          flushPara();
+          closeList();
+          if (inCode) {
+            html.push(`<pre><code>${esc(codeBuf.join("\n"))}</code></pre>`);
+            codeBuf = [];
+            inCode = false;
+          } else {
+            inCode = true;
+          }
+          continue;
+        }
+        if (inCode) {
+          codeBuf.push(line);
+          continue;
+        }
+        const trimmed = line.trim();
+        if (!trimmed) {
+          flushPara();
+          closeList();
+          continue;
+        }
+        if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+          flushPara();
+          closeList();
+          html.push("<hr>");
+          continue;
+        }
+        const hm = trimmed.match(/^(#{1,4})\s+(.+)$/);
+        if (hm) {
+          flushPara();
+          closeList();
+          const lvl = hm[1].length;
+          html.push(`<h${lvl}>${formatInlineMd(hm[2])}</h${lvl}>`);
+          continue;
+        }
+        const bq = trimmed.match(/^>\s?(.*)$/);
+        if (bq) {
+          flushPara();
+          closeList();
+          html.push(`<blockquote>${formatInlineMd(bq[1])}</blockquote>`);
+          continue;
+        }
+        const ul = trimmed.match(/^[-*+]\s+(.+)$/);
+        if (ul) {
+          flushPara();
+          if (listTag !== "ul") { closeList(); html.push("<ul>"); listTag = "ul"; }
+          html.push(`<li>${formatInlineMd(ul[1])}</li>`);
+          continue;
+        }
+        const ol = trimmed.match(/^\d+\.\s+(.+)$/);
+        if (ol) {
+          flushPara();
+          if (listTag !== "ol") { closeList(); html.push("<ol>"); listTag = "ol"; }
+          html.push(`<li>${formatInlineMd(ol[1])}</li>`);
+          continue;
+        }
+        closeList();
+        paraBuf.push(line);
+      }
+      if (inCode && codeBuf.length > 0) {
+        html.push(`<pre><code>${esc(codeBuf.join("\n"))}</code></pre>`);
+      }
+      flushPara();
+      closeList();
+      return html.join("\n");
+    }
+    function setDetailMode(mode = "read") {
+      detailViewMode = mode === "edit" ? "edit" : "read";
+      const isRead = detailViewMode === "read";
+      const readBtn = document.getElementById("d-mode-read-btn");
+      const editBtn = document.getElementById("d-mode-edit-btn");
+      if (readBtn) { readBtn.classList.toggle("active", isRead); readBtn.setAttribute("aria-selected", String(isRead)); }
+      if (editBtn) { editBtn.classList.toggle("active", !isRead); editBtn.setAttribute("aria-selected", String(!isRead)); }
+
+      const titleVal = document.getElementById("d-title")?.value || "";
+      const bodyVal = document.getElementById("d-body")?.value || "";
+      const titleView = document.getElementById("d-title-view");
+      const bodyView = document.getElementById("d-body-view");
+      if (isRead) {
+        if (titleView) titleView.textContent = titleVal || "（无标题）";
+        if (bodyView) {
+          bodyView.innerHTML = renderDetailMarkdown(bodyVal);
+          bodyView.scrollTop = 0;
+        }
+      }
+      titleView?.classList.toggle("hidden", !isRead);
+      bodyView?.classList.toggle("hidden", !isRead);
+      document.getElementById("d-title")?.classList.toggle("hidden", isRead);
+      document.getElementById("d-body")?.classList.toggle("hidden", isRead);
+      document.getElementById("d-meta-edit-row")?.classList.toggle("hidden", isRead);
+      document.getElementById("d-save-btn")?.classList.toggle("hidden", isRead);
     }
     function closeDetailModal() { document.getElementById("detail-modal").classList.add("hidden"); }
 

@@ -12,6 +12,7 @@ import {
   matchesIgnoreTemplate,
   sanitizeIngestSnippet,
 } from "../lib/pollution-guard.mjs";
+import { detectIntimateContent } from "../lib/intimate-guard.mjs";
 import {
   COOLDOWN_MS,
   STALE_LOCK_MS,
@@ -159,9 +160,7 @@ function maybeAutoIngest(engine, cfg, input) {
   if (!cfg.autoIngest) return false;
 
   const userText = String(input.lastUserInput || "").trim();
-  if (userText.length < 12 || TRIVIAL_RE.test(userText)) {
-    return false;
-  }
+  if (!userText) return false;
 
   const convId = input.conversationId || "default";
   const pollutionGuard = cfg.pollutionGuardEnabled !== false;
@@ -182,6 +181,45 @@ function maybeAutoIngest(engine, cfg, input) {
   const safeUser = redactSecrets(userText).slice(0, 320);
   const meta = readLastTranscriptMeta(input.transcriptPath, 1200);
   const rawAssistantSnippet = redactSecrets(meta.snippet);
+
+  // 亲密/私密内容本地守卫：仅当 intimateFeatureEnabled=true 且守卫开启时，命中自定义规则自动完整分流进 intimate 层
+  if (cfg.intimateFeatureEnabled === true && cfg.intimateGuardEnabled !== false) {
+    const intimateHit = detectIntimateContent(
+      `${userText}\n${rawAssistantSnippet}`,
+      cfg.intimatePatterns
+    );
+    if (intimateHit.matched) {
+      const fullMeta = readLastTranscriptMeta(input.transcriptPath, 12000);
+      const fullUser = redactSecrets(userText).slice(0, 12000);
+      const fullAssistant = redactSecrets(fullMeta.snippet).trim().slice(0, 12000);
+      const { shouldIngest } = engine.shouldIngestAndMark(convId, `intimate:${userText}\n---\n${fullAssistant.slice(0, 240)}`);
+      if (!shouldIngest) return false;
+      const userLabel = cfg.verbatimUserLabel || "用户原话（完整保留）";
+      const assistantLabel = cfg.verbatimAssistantLabel || "回应原话（完整保留）";
+      const intimateBody = fullAssistant
+        ? `**${userLabel}**：\n${fullUser}\n\n**${assistantLabel}**：\n${fullAssistant}`
+        : `**${userLabel}**：\n${fullUser}`;
+      engine.writeMemory({
+        layer: "intimate",
+        title: `私密原典 · ${safeUser.replace(/\s+/g, " ").slice(0, 48)}`,
+        content: intimateBody,
+        importance: 0.85,
+        confidence: 0.95,
+        project: extractProjectName(input) || undefined,
+        session_id: convId,
+        source_ref: fullMeta.stepIndex !== null ? `${convId}#${fullMeta.stepIndex}` : convId,
+        role: "both",
+        source: "intimate-ingest",
+        tags: ["intimate", "verbatim", "no-organize", "antigravity"],
+        extra: { verbatim: true, intimate: true, noOrganize: true },
+      });
+      return true;
+    }
+  }
+
+  if (userText.length < 12 || TRIVIAL_RE.test(userText)) {
+    return false;
+  }
 
   // 可配置的"原典保护"：完整保留本轮用户原话与回应原文（self 层），若近期已有手动精筛写入则自动让位
   if (cfg.verbatimProtectionEnabled !== false && Array.isArray(cfg.verbatimPatterns) && cfg.verbatimPatterns.length > 0 && userText.length >= 24) {

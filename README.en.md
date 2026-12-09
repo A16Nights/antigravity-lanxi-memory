@@ -56,10 +56,11 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 </table>
 
 > [!IMPORTANT]
-> **v2.3.4 Highlights**
-> - **Neutral injection boundary (default)**: Recalled memory blocks now use a gentle `<lanxi_memory_context>` background-reference header (`contextBoundaryMode: "neutral" | "strict"`, switchable with instant save in Starfield 2.0 settings), eliminating false-positive "prompt-injection" alarms from high-thinking models while preserving 100% XML closing-tag escaping and control-character sanitization.
-> - **Configurable verbatim protection**: New `verbatimProtectionEnabled` / `verbatimTags` / `verbatimPatterns` keep the full original user prompt and reply verbatim when user patterns match (`anchor` / `self` / `verbatim` memories are excluded from consolidation compression), preserving full context on recall.
-> - **Expanded pollution-guard detection**: `pollutionGuard` now detects unprefixed direct refusals; `stop.mjs` prefers the final non-tool model reply when auto-ingesting.
+> **v2.4.0 Highlights**
+> - **Optional Private Verbatim Layer (`intimate`, off by default)**: Adds an isolated 8th layer `intimate` stored in `vault/intimate/` with **zero hardcoded wordlists** and disabled by default (disabling later hides UI/routing without deleting local files). Matched turns are stored verbatim and **unconditionally excluded from all external AI organizer & knowledge-audit calls**, and stay hidden during normal work sessions.
+> - **Sakura Nebula & Topbar Privacy Shield**: When enabled, renders a dedicated sakura-violet nebula in the upper-right Starfield quadrant (dark & light theme aware) with a focus chip, plus a standalone topbar toggle (`✦ 亲密可见` / `🛡 亲密已隐藏`) that instantly hides all `intimate` nodes across both canvas and stream.
+> - **Wide Rich-Text Detail Reader**: Expanded detail modal with topbar `📖 Read / ✏️ Edit` mode switch—defaults to read-only Markdown rendering (selectable text, prevents accidental edits) and switches to raw source editing on demand.
+> - **v2.3.4 Foundations Retained**: Neutral `<lanxi_memory_context>` boundary, configurable verbatim protection (`verbatimProtectionEnabled`), and expanded refusal pollution guard.
 
 <h2 id="features">
 <picture>
@@ -119,6 +120,30 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 
 ### 7. Unified Azure Suite UI
 - **Neko Glass UI & Shared Theme Center**: Light/dark themes, custom glass dropdowns & modals, 6 official presets + custom dual pickers + 4 shared slots, sidebar toggle, fullscreen `Web UI`, and GitHub Release update checks.
+
+### 8. Optional Private Verbatim Layer (`intimate`) Guide (v2.4.0, Off by Default)
+If you want to isolate personal reflections, private notes, or conversations that should never be sent to third-party organizer models, you can opt in to the `intimate` layer in Tidal Maintenance (disabled by default with **zero hardcoded wordlists** in the open-source codebase):
+
+- **Enable / Disable Safely**:
+  1. Open Starfield UI → go to **⚙ Tidal Maintenance**;
+  2. Toggle **Enable `intimate` layer** (`intimateFeatureEnabled`) on, and keep **Auto-routing & recall shield** (`intimateGuardEnabled`) enabled;
+  3. You can turn it off anytime—disabling only hides the UI/nebula and stops auto-routing; **all local files in `vault/intimate/` remain intact and are never deleted**.
+- **How to Enter Multiple Keywords (3 Ways)**:
+  1. **Batch input multiple keywords at once (Recommended)**: Separate multiple words with commas (`,` or `，`), Chinese enumeration commas (`、`), or semicolons (`;` or `；`) in the rule input box, then press Enter or click `+ Add`. They are automatically split into individual rule pills and deduplicated. Example:
+     ```text
+     private diary, personal note, secret memo
+     ```
+  2. **One by one**: Type a single keyword and press Enter (case-insensitive substring match); click `×` on any pill to remove it.
+  3. **Single regex matching multiple terms (Advanced)**: Wrapping a pattern in `/.../flags` (e.g. `/.../i`) keeps the entire regex intact without splitting on commas—ideal for grouping many terms into one rule. Example:
+     ```text
+     /(private diary|personal note|secret memo)/i
+     ```
+  > You can also edit the `intimatePatterns` array directly in your local data directory's `config.json`; it lives strictly on your machine and never enters the plugin source tree.
+- **Privacy & Reading Experience**:
+  - **Never Sent to External Models**: Every `autoOrganize` and `Knowledge Audit` pipeline unconditionally skips `layer === "intimate"`;
+  - **On-Demand Recall Only**: Normal work/coding sessions automatically mask the `intimate` layer; it is only recalled when the current prompt matches your custom rules;
+  - **Topbar Privacy Shield**: A standalone topbar toggle (`✦ 亲密可见` / `🛡 亲密已隐藏`) instantly hides the sakura nebula and all `intimate` items from the stream;
+  - **Wide Rich-Text Reader**: Clicking any memory opens an expanded detail modal defaulting to read-only Markdown rendering (`📖 Read`, selectable text) with a one-click switch to raw source editing (`✏️ Edit`).
 
 
 ### First-Run Interactive Onboarding (`? Guide`)

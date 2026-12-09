@@ -8,6 +8,7 @@ import {
 } from "../lib/recall-filter.mjs";
 import { formatDynamicRecallBlock } from "../lib/kv-inject.mjs";
 import { detectPollution, RecallDedupStore } from "../lib/pollution-guard.mjs";
+import { detectIntimateContent, isIntimateProtectedRow } from "../lib/intimate-guard.mjs";
 
 async function readStdin() {
   const chunks = [];
@@ -82,8 +83,29 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
   );
   const seenIds = new Set();
   const merged = [];
+  // 仅当亲密分类总开关开启、守卫开启且当前用户输入命中自定义亲密规则时，才按需召回 intimate 层
+  const allowIntimateRecall =
+    cfg.intimateFeatureEnabled === true &&
+    cfg.intimateGuardEnabled !== false &&
+    detectIntimateContent(userText, cfg.intimatePatterns).matched;
+  if (allowIntimateRecall) {
+    const intimateHits = engine.recall({
+      query: cleanedQuery,
+      layers: ["intimate"],
+      project,
+      allowFallback: false,
+      strictness,
+      limit: 2,
+      touch: false,
+      detailLevel: "l2",
+    });
+    if (Array.isArray(intimateHits) && intimateHits.length > 0) {
+      hits.push(...intimateHits);
+    }
+  }
   for (const item of [...idHits, ...(Array.isArray(hits) ? hits : [])]) {
     if (!item || !item.id || seenIds.has(item.id)) continue;
+    if (!allowIntimateRecall && isIntimateProtectedRow(item, cfg)) continue;
     seenIds.add(item.id);
     merged.push(item);
   }

@@ -23,7 +23,7 @@ const TOOLS = [
         layer: {
           type: "string",
           enum: VALID_LAYERS,
-          description: "分层：anchor（永久锚点）、self（自我认知）、structural（架构/规律）、knowledge（通用知识）、episodic（情景事件，默认）、goals（目标）、unresolved（待解决问题）"
+          description: "分层：anchor（永久锚点）、self（自我认知）、structural（架构/规律）、knowledge（通用知识）、episodic（情景事件，默认）、goals（目标）、unresolved（待解决问题）、intimate（本地零外发亲密/私密层）"
         },
         importance: { type: "number", description: "重要度 0~1，默认 0.5；>= 0.7 可开启硬保护" },
         importanceSource: { type: "string", enum: ["hint", "confirmed"], description: "重要度来源：'hint'（AI 自评，未确认不自动硬锁）或 'confirmed'（已确认）" },
