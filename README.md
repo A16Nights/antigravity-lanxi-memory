@@ -196,6 +196,69 @@ git clone https://github.com/A16Nights/antigravity-lanxi-memory.git ~/.gemini/co
 
 重启或重载 Antigravity（`Ctrl+R`），在 **Plugins** 页面确认 **蓝汐 · 潮汐认知图谱** 已启用即可从左侧栏或右侧辅助面板打开。
 
+<h2 id="dsh">🛰️ DeepSeek Harness (DSH) 安装与使用指南</h2>
+
+> [!NOTE]
+> **一芯双端 · 物理隔离**：DSH 适配与 Antigravity 共用同一套蓝汐认知图谱引擎（五层 Markdown 真源 + CJK FTS5 + 幂律潮汐遗忘曲线）与 Starfield 2.0 独立星空治理页面，但默认采用**完全物理隔离的数据目录**——DSH 默认 `~/.dsh/lanxi-memory`，可通过 `dataDir` 配置项或 `LANXI_DSH_DATA_DIR` 环境变量自定义，绝不与 Antigravity 的 `~/.gemini/lanxi-memory` 数据串台；插件完全解耦，不依赖苍蓝全家桶等其他 UI 插件。
+
+### 方式一 · DSH 独立插件（推荐 · 每轮自动静默召回 + 独立星空 2.0 网页）
+
+1. 将仓库 clone 到本地任意目录（下文以 `<仓库路径>` 指代）。
+2. 在 `~/.dsh/profiles/desktop/package.json` 的 `dependencies` 中添加本地链接依赖，然后执行 `pnpm install`（也可按 DSH 插件目录约定直接软链 `dsh/` 目录）：
+
+   ```json
+   {
+     "dependencies": {
+       "dsh-lanxi-memory": "link:<仓库路径>/dsh"
+     }
+   }
+   ```
+
+3. （可选）在 `cordis.patch.yml` 中按需覆盖默认配置：
+
+   ```yaml
+   dsh-lanxi-memory:
+     dataDir: ~/.dsh/lanxi-memory   # 独立数据目录，也可用 LANXI_DSH_DATA_DIR 环境变量指定
+     uiPort: 39772                  # 星空 2.0 网页起始端口，冲突时自动顺延
+     autoRecall: true               # 每轮对话前自动静默召回相关记忆（fail-open，异常不阻塞会话）
+     autoRecallLimit: 5             # 自动召回条数上限
+     autoOpenBrowser: true          # 打开星空界面时自动唤起系统浏览器
+   ```
+
+4. **使用方式**：插件内置全套 16 个工具（15 个 `cg_*` 认知图谱工具 + `open_lanxi_memory_ui`）。让 Agent 调用 `open_lanxi_memory_ui` 即可在独立浏览器页打开 **Starfield 2.0 星空治理台**——由独立子进程运行并注入 `LANXI_STANDALONE=1` 跳过 Antigravity 宿主注册，返回访问地址（默认 `http://127.0.0.1:39772/`）。开启 `autoRecall` 后，每轮用户消息都会自动静默召回最相关的记忆并以只读参考段落注入提示词，无需手动调用 `cg_recall`。
+
+### 方式二 · 通用纯 MCP 接入（DSH / Claude Desktop / Cursor / OpenCode）
+
+在客户端的 MCP 配置中添加标准 stdio Server（`LANXI_DATA_DIR` 指向一个独立数据目录，避免与其他宿主共用数据）：
+
+```json
+{
+  "mcpServers": {
+    "lanxi-memory": {
+      "command": "node",
+      "args": ["<仓库路径>/mcp-server.mjs"],
+      "env": {
+        "LANXI_DATA_DIR": "<自定义独立数据目录>"
+      }
+    }
+  }
+}
+```
+
+如需单独打开星空 2.0 治理网页，可直接运行独立服务（macOS / Linux）：
+
+```bash
+LANXI_STANDALONE=1 LANXI_DATA_DIR=<目录> PORT=39772 node <仓库路径>/sidecars/starfield/server.mjs
+```
+
+Windows PowerShell 等价写法：
+
+```powershell
+$env:LANXI_STANDALONE="1"; $env:LANXI_DATA_DIR="<目录>"; $env:PORT="39772"; node <仓库路径>/sidecars/starfield/server.mjs
+```
+
+启动后访问 `http://127.0.0.1:39772/` 即可使用完整的星空 2.0 治理工作台。
+
 <h2 id="mcp-tools">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/sec-tools-dark.svg">

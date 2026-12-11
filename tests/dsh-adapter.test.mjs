@@ -1,0 +1,351 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import {
+  createDshLanxiRuntime,
+  extractUserText,
+  buildAutoRecallSection,
+  attachRecallToAssembly,
+  resolveDshDataDir,
+} from "../dsh/index.js";
+import { createLanxiToolDefs, TOOL_NAMES, executeLanxiTool } from "../dsh/tools.js";
+import { createStarfieldLauncher } from "../dsh/ui-launcher.js";
+import { getLanxiDataDir } from "../lib/engine-utils.mjs";
+
+function tmpDir(prefix) {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+function rm(dir) {
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+function isProcessAlive(pid) {
+  const out = process.platform === "win32"
+    ? spawnSync("tasklist", ["/FI", `PID eq ${pid}`, "/NH"], { encoding: "utf8" }).stdout || ""
+    : spawnSync("ps", ["-p", String(pid)], { encoding: "utf8" }).stdout || "";
+  return new RegExp(`\\b${pid}\\b`).test(out);
+}
+
+function isPortInUse(port) {
+  return new Promise((r) => {
+    const s = net.createServer();
+    s.once("error", () => r(true));
+    s.listen(port, "127.0.0.1", () => s.close(() => r(false)));
+  });
+}
+
+test("DSH: cg_write → cg_recall → cg_read → cg_stats 全链路闭环（独立临时目录）", async () => {
+  const dataDir = tmpDir("dsh-lanxi-");
+  const rt = createDshLanxiRuntime({ dataDir, autoOpenBrowser: false });
+  try {
+    const w = await rt.callTool("cg_write", {
+      content: "# 火星探测器电池\n\n探测器电池组在 -80°C 下容量衰减至 40%，需要加热策略。",
+      layer: "knowledge",
+      project: "dsh-test",
+      tags: ["电池", "dsh-e2e"],
+    });
+    const id = w.id || w.node?.id;
+    assert.ok(id, "写入应返回节点 ID");
+
+    const r = await rt.callTool("cg_recall", { query: "火星探测器电池 低温", limit: 5, detailLevel: "l0" });
+    const items = Array.isArray(r) ? r : r.memories;
+    assert.ok(items.some((m) => m.id === id), "召回应命中刚写入的节点");
+
+    const node = await rt.callTool("cg_read", { id });
+    assert.equal(node.id, id);
+    assert.match(String(node.body ?? node.content), /火星探测器电池/);
+
+    const stats = await rt.callTool("cg_stats", {});
+    assert.ok(stats && typeof stats === "object");
+  } finally {
+    rt.dispose();
+    rm(dataDir);
+  }
+});
+
+test("DSH: 工具定义覆盖全部 16 个工具且 schema 为纯 JSON", () => {
+  const expected = [
+    "cg_recall", "cg_write", "cg_read", "cg_update", "cg_forget", "cg_link", "cg_graph", "cg_goal",
+    "cg_atlas", "cg_reflect", "cg_maintain", "cg_stats", "cg_import_vault", "cg_rollback",
+    "cg_resolve_conflict", "open_lanxi_memory_ui",
+  ];
+  assert.deepEqual([...TOOL_NAMES].sort(), [...expected].sort());
+  assert.equal(TOOL_NAMES.length, 16);
+  for (const def of createLanxiToolDefs({}, {})) {
+    assert.equal(def.inputSchema.type, "object");
+    assert.equal(typeof def.execute, "function");
+    assert.doesNotThrow(() => JSON.stringify(def.inputSchema), `${def.name} schema 必须可序列化`);
+  }
+});
+
+test("DSH: 数据目录物理隔离，不污染 Antigravity 蓝汐默认目录", () => {
+  const dataDir = tmpDir("dsh-iso-");
+  const lanxiDir = getLanxiDataDir();
+  const before = fs.existsSync(lanxiDir) ? fs.readdirSync(lanxiDir).sort() : [];
+  try {
+    const rt = createDshLanxiRuntime({ dataDir, autoRecall: false });
+    try {
+      assert.equal(rt.dataDir, path.resolve(dataDir));
+      assert.notEqual(rt.dataDir.toLowerCase(), path.resolve(lanxiDir).toLowerCase());
+      assert.equal(path.resolve(rt.engine.dataDir).toLowerCase(), rt.dataDir.toLowerCase());
+      assert.ok(fs.readdirSync(dataDir).length > 0, "数据应落在独立目录");
+    } finally {
+      rt.dispose();
+    }
+    const after = fs.existsSync(lanxiDir) ? fs.readdirSync(lanxiDir).sort() : [];
+    assert.deepEqual(after, before, "默认目录不应被 DSH 运行时改动");
+  } finally {
+    rm(dataDir);
+  }
+});
+
+test("DSH: dataDir 解析优先级 config > LANXI_DSH_DATA_DIR > ~/.dsh/lanxi-memory", () => {
+  const tmp = tmpDir("dsh-res-");
+  const prev = process.env.LANXI_DSH_DATA_DIR;
+  try {
+    assert.equal(resolveDshDataDir({ dataDir: path.join(tmp, "a") }), path.join(tmp, "a"));
+    assert.ok(fs.existsSync(path.join(tmp, "a")));
+    delete process.env.LANXI_DSH_DATA_DIR;
+    assert.equal(resolveDshDataDir({}), path.join(os.homedir(), ".dsh", "lanxi-memory"));
+    process.env.LANXI_DSH_DATA_DIR = path.join(tmp, "env");
+    assert.equal(resolveDshDataDir({}), path.join(tmp, "env"));
+    assert.equal(resolveDshDataDir({ dataDir: path.join(tmp, "cfg") }), path.join(tmp, "cfg"));
+  } finally {
+    if (prev === undefined) delete process.env.LANXI_DSH_DATA_DIR; else process.env.LANXI_DSH_DATA_DIR = prev;
+    rm(tmp);
+  }
+});
+
+test("DSH: autoRecall 组装只读参考段落并保留原有 sections 结构", async () => {
+  const dataDir = tmpDir("dsh-recall-");
+  const rt = createDshLanxiRuntime({ dataDir, autoRecallLimit: 5 });
+  try {
+    await rt.callTool("cg_write", { content: "冥王星轨道偏心率为 0.2488，公转周期约 248 年。", layer: "knowledge" });
+
+    const assembly = { sections: [{ id: "system", text: "你是测试助手" }, { id: "history", text: "历史对话" }] };
+    const payload = { assembly, message: { role: "user", content: "冥王星轨道偏心率是多少？" } };
+    const out = await rt.autoRecallHook(payload);
+    assert.equal(out, payload, "应返回同一 payload");
+    assert.equal(out.assembly, assembly, "应保留原 assembly 对象");
+    assert.equal(out.assembly.sections[0].id, "system");
+    assert.equal(out.assembly.sections[1].id, "history");
+    const sec = out.assembly.sections.find((s) => s.id === "lanxi-memory-dsh-recall");
+    assert.ok(sec, "应附加召回参考段落");
+    assert.equal(sec.readOnly, true);
+    assert.match(sec.text, /冥王星/);
+
+    await rt.autoRecallHook(payload);
+    assert.equal(out.assembly.sections.filter((s) => s.id === "lanxi-memory-dsh-recall").length, 1, "重复触发不应重复追加");
+
+    const out2 = await rt.autoRecallHook({ sections: [{ id: "x", text: "1" }], text: "冥王星轨道" });
+    assert.equal(out2.sections[0].id, "x");
+    assert.ok(out2.sections.some((s) => s.id === "lanxi-memory-dsh-recall"));
+  } finally {
+    rt.dispose();
+    rm(dataDir);
+  }
+});
+
+test("DSH: autoRecall fail-open（无用户文本 / 无结果 / 异常 / 关闭开关）", async () => {
+  const dataDir = tmpDir("dsh-failopen-");
+  const rt = createDshLanxiRuntime({ dataDir });
+  try {
+    const p1 = { assembly: { sections: [] } };
+    assert.equal(await rt.autoRecallHook(p1), p1);
+    assert.equal(p1.assembly.sections.length, 0, "无用户文本不应追加段落");
+
+    const p2 = { message: { content: "完全无关的查询词汇 zzzqqq" }, assembly: { sections: [] } };
+    assert.equal(await rt.autoRecallHook(p2), p2);
+    assert.equal(p2.assembly.sections.length, 0, "无召回结果不应追加段落");
+
+    const orig = rt.engine.recall;
+    rt.engine.recall = () => { throw new Error("boom"); };
+    try {
+      const p3 = { assembly: { sections: [{ id: "keep" }] }, message: { content: "冥王星" } };
+      assert.equal(await rt.autoRecallHook(p3), p3);
+      assert.equal(p3.assembly.sections.length, 1);
+    } finally {
+      rt.engine.recall = orig;
+    }
+  } finally {
+    rt.dispose();
+    rm(dataDir);
+  }
+
+  const offDir = tmpDir("dsh-off-");
+  const off = createDshLanxiRuntime({ dataDir: offDir, autoRecall: false });
+  try {
+    assert.equal(off.config.autoRecall, false);
+    const p = { message: { content: "任意" }, assembly: { sections: [] } };
+    assert.equal(await off.autoRecallHook(p), p);
+    assert.equal(p.assembly.sections.length, 0);
+  } finally {
+    off.dispose();
+    rm(offDir);
+  }
+});
+
+test("DSH: extractUserText 兼容多种载荷形态", () => {
+  assert.equal(extractUserText("纯文本"), "纯文本");
+  assert.equal(extractUserText({ message: { content: "hello" } }), "hello");
+  assert.equal(extractUserText({ message: { parts: [{ text: "a" }, { text: "b" }] } }), "a\nb");
+  assert.equal(extractUserText({ messages: [{ role: "assistant", content: "x" }, { role: "user", content: "y" }] }), "y");
+  assert.equal(extractUserText({ input: "in" }), "in");
+  assert.equal(extractUserText({ unrelated: 1 }), "");
+  assert.equal(extractUserText(null), "");
+});
+
+test("DSH: buildAutoRecallSection / attachRecallToAssembly 纯函数行为", () => {
+  assert.equal(buildAutoRecallSection([]), null);
+  assert.equal(buildAutoRecallSection(null), null);
+  const sec = buildAutoRecallSection({ memories: [{ id: "a1", title: "T", abstract: "摘要", layer: "knowledge" }] });
+  assert.ok(sec.text.includes("[knowledge]T — 摘要 (#a1)"));
+  const truncated = buildAutoRecallSection([{ id: "a", abstract: "x".repeat(500) }, { id: "b", abstract: "y" }], { maxChars: 60 });
+  assert.ok(truncated.text.length <= 60);
+  assert.ok(!truncated.text.includes("(#b)"));
+
+  const frozen = Object.freeze({ sections: Object.freeze([{ id: "s" }]) });
+  assert.equal(attachRecallToAssembly(frozen, null), frozen);
+  const asm2 = {};
+  attachRecallToAssembly(asm2, sec);
+  assert.equal(asm2.sections[0], sec);
+  assert.equal(attachRecallToAssembly(null, sec), null);
+});
+
+test("DSH: 插件导出形态（name / apply / default）与 ctx.effect 清理陷阱防护", async () => {
+  const mod = await import("../dsh/index.js");
+  assert.equal(mod.name, "dsh-lanxi-memory");
+  assert.equal(typeof mod.apply, "function");
+  assert.equal(mod.default.name, "dsh-lanxi-memory");
+  assert.equal(mod.default.apply, mod.apply);
+
+  const dataDir = tmpDir("dsh-apply-");
+  let disposed = 0;
+  const ctx = {
+    effect: (fn) => { ctx.__dispose = fn(); },
+    on: () => {},
+  };
+  try {
+    const rt = mod.apply(ctx, { dataDir, autoOpenBrowser: false });
+    assert.equal(rt.dataDir, path.resolve(dataDir));
+    assert.equal(typeof ctx.__dispose, "function", "ctx.effect 必须拿到清理函数，而非 dispose 的返回值");
+    const orig = rt.engine.close;
+    rt.engine.close = () => { disposed++; orig.call(rt.engine); };
+    ctx.__dispose();
+    assert.equal(disposed, 1, "调用清理函数应释放引擎");
+  } finally {
+    rm(dataDir);
+  }
+
+  const rt2 = mod.apply({}, { dataDir: tmpDir("dsh-apply2-"), autoOpenBrowser: false });
+  rt2.dispose();
+  rm(rt2.dataDir);
+});
+
+test("DSH: apply 在 agent/created 时向 agent.ctx.tools.register 注册工具", async () => {
+  const mod = await import("../dsh/index.js");
+  const dataDir = tmpDir("dsh-agent-");
+  const handlers = {};
+  const ctx = { on: (e, f) => { (handlers[e] ||= []).push(f); }, effect: () => {} };
+  let rt = null;
+  try {
+    rt = mod.apply(ctx, { dataDir, autoOpenBrowser: false });
+    let registered = null;
+    const agent = { ctx: { tools: { register: (defs) => { registered = defs; } } } };
+    for (const f of handlers["agent/created"] || []) f(agent);
+    assert.ok(Array.isArray(registered) && registered.length === 16);
+    for (const f of handlers["agent/created"] || []) f({ ctx: {} });
+    for (const f of handlers["agent/created"] || []) f({ ctx: { tools: { register: () => { throw new Error("x"); } } } });
+  } finally {
+    rt?.dispose?.();
+    rm(dataDir);
+  }
+});
+
+test("DSH: open_lanxi_memory_ui 返回 { ok, url, port, dataDir, opened } 并复用实例", async () => {
+  const dataDir = tmpDir("dsh-ui-");
+  const rt = createDshLanxiRuntime({ dataDir, autoOpenBrowser: false, uiPort: 39811 });
+  try {
+    const r1 = await rt.callTool("open_lanxi_memory_ui", {});
+    assert.equal(r1.ok, true);
+    assert.equal(r1.dataDir, path.resolve(dataDir));
+    assert.equal(r1.opened, true);
+    assert.match(r1.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+    assert.equal((await fetch(`${r1.url}healthz`)).status, 200);
+    const r2 = await rt.callTool("open_lanxi_memory_ui", {});
+    assert.equal(r2.opened, false, "第二次应复用已启动实例");
+    assert.equal(r2.port, r1.port);
+    assert.equal(rt.launcher.isRunning(), true);
+  } finally {
+    await rt.dispose();
+    assert.equal(rt.launcher.isRunning(), false, "dispose() 后应自动停止 Starfield 子进程，无需手动 launcher.stop()");
+    rm(dataDir);
+  }
+});
+
+test("DSH: ui-launcher 以 LANXI_STANDALONE=1 拉起独立端口 Starfield 并干净退出", { timeout: 60000 }, async () => {
+  const dataDir = tmpDir("dsh-sf-");
+  const launcher = createStarfieldLauncher({ dataDir, port: 39772, autoOpenBrowser: false });
+  let childPid = null;
+  try {
+    const [infoB, infoC] = await Promise.all([launcher.ensureRunning(), launcher.ensureRunning()]);
+    assert.equal(infoB.port, infoC.port, "并发 ensureRunning 应去重为同一实例");
+    assert.ok(infoB.port >= 39772 && infoB.port < 39772 + 20);
+    assert.equal(infoB.dataDir, path.resolve(dataDir));
+    childPid = launcher.childPid();
+
+    const res = await fetch(`${infoB.url}`);
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /<html/i, "根路径应返回 Starfield 2.0 页面");
+    assert.equal((await fetch(`${infoB.url}healthz`)).status, 200);
+
+    // 独立数据目录生效：token 与存储信息均应落在 DSH 独立目录
+    const tokenPath = path.join(dataDir, ".sidecar-token");
+    assert.ok(fs.existsSync(tokenPath), "token 应写入独立 dataDir");
+    const storage = await fetch(`${infoB.url}api/storage`, {
+      headers: { "x-codeium-sidecar-token": fs.readFileSync(tokenPath, "utf8").trim() },
+    }).then((r) => r.json());
+    assert.equal(path.resolve(storage.currentDir).toLowerCase(), path.resolve(dataDir).toLowerCase());
+
+    assert.ok(launcher.isRunning());
+  } finally {
+    await launcher.stop();
+    rm(dataDir);
+  }
+  assert.equal(launcher.isRunning(), false, "stop() 后不应残留运行实例");
+  if (childPid) assert.ok(!isProcessAlive(childPid), `子进程 ${childPid} 应已退出`);
+  assert.equal(await isPortInUse(launcher.defaultPort), false, "默认端口应已释放");
+});
+
+test("DSH: 端口冲突时自动顺延", { timeout: 60000 }, async () => {
+  const blocker = net.createServer();
+  await new Promise((r) => blocker.listen(39790, "127.0.0.1", r));
+  const dataDir = tmpDir("dsh-port-");
+  const launcher = createStarfieldLauncher({ dataDir, port: 39790, autoOpenBrowser: false });
+  try {
+    const info = await launcher.ensureRunning();
+    assert.ok(info.port > 39790 && info.port <= 39790 + 20, `应避开被占用端口，实际 ${info.port}`);
+    assert.equal((await fetch(`${info.url}healthz`)).status, 200);
+  } finally {
+    await launcher.stop();
+    await new Promise((r) => blocker.close(r));
+    rm(dataDir);
+  }
+});
+
+test("DSH: executeLanxiTool 未知工具与 cg_read 缺失节点抛错", async () => {
+  const dataDir = tmpDir("dsh-err-");
+  const rt = createDshLanxiRuntime({ dataDir, autoOpenBrowser: false });
+  try {
+    await assert.rejects(executeLanxiTool(rt.engine, "nope", {}), /Unknown tool/);
+    await assert.rejects(executeLanxiTool(rt.engine, "cg_read", { id: "不存在" }), /未找到记忆节点/);
+  } finally {
+    rt.dispose();
+    rm(dataDir);
+  }
+});

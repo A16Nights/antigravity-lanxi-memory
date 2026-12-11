@@ -192,6 +192,69 @@ git clone https://github.com/A16Nights/antigravity-lanxi-memory.git ~/.gemini/co
 
 Restart or reload Antigravity (`Ctrl+R`), enable **Lanxi Memory** in **Plugins**, and open it from the left sidebar or right-hand panel.
 
+<h2 id="dsh">🛰️ DeepSeek Harness (DSH) Installation & Usage Guide</h2>
+
+> [!NOTE]
+> **One Engine, Two Hosts · Physical Isolation**: The DSH adapter shares the exact same Lanxi cognitive graph engine (5-layer Markdown truth vault + CJK FTS5 + power-law tidal forgetting curves) and the standalone Starfield 2.0 governance UI with Antigravity, but uses a **fully physically isolated data directory by default** — DSH defaults to `~/.dsh/lanxi-memory`, customizable via the `dataDir` config option or the `LANXI_DSH_DATA_DIR` environment variable. It never mixes data with Antigravity's `~/.gemini/lanxi-memory`, and is fully decoupled — no dependency on other Azure Suite UI plugins.
+
+### Option 1 · Standalone DSH Plugin (Recommended · Per-turn Silent Auto-Recall + Standalone Starfield 2.0 Web UI)
+
+1. Clone this repository to any local directory (referred to as `<repo-path>` below).
+2. Add a local link dependency to `dependencies` in `~/.dsh/profiles/desktop/package.json`, then run `pnpm install` (or symlink the `dsh/` directory following your DSH plugin directory convention):
+
+   ```json
+   {
+     "dependencies": {
+       "dsh-lanxi-memory": "link:<repo-path>/dsh"
+     }
+   }
+   ```
+
+3. (Optional) Override defaults in `cordis.patch.yml`:
+
+   ```yaml
+   dsh-lanxi-memory:
+     dataDir: ~/.dsh/lanxi-memory   # Isolated data dir; also settable via LANXI_DSH_DATA_DIR env var
+     uiPort: 39772                  # Starting port for the Starfield 2.0 UI; auto-increments on conflict
+     autoRecall: true               # Silent per-turn memory recall before each chat turn (fail-open, never blocks)
+     autoRecallLimit: 5             # Max memories injected per auto-recall
+     autoOpenBrowser: true          # Auto-launch the system browser when opening the Starfield UI
+   ```
+
+4. **Usage**: The plugin ships all 16 tools (15 `cg_*` cognitive graph tools + `open_lanxi_memory_ui`). Ask the agent to call `open_lanxi_memory_ui` to open the **Starfield 2.0 governance workbench** in a standalone browser page — served by an independent child process with `LANXI_STANDALONE=1` injected to skip Antigravity host registration, returning the access URL (default `http://127.0.0.1:39772/`). With `autoRecall` enabled, every user turn silently recalls the most relevant memories and injects them as a read-only reference section into the prompt — no manual `cg_recall` needed.
+
+### Option 2 · Generic Pure MCP Integration (DSH / Claude Desktop / Cursor / OpenCode)
+
+Add a standard stdio MCP server to your client's MCP configuration (point `LANXI_DATA_DIR` at a dedicated data directory to avoid sharing data with other hosts):
+
+```json
+{
+  "mcpServers": {
+    "lanxi-memory": {
+      "command": "node",
+      "args": ["<repo-path>/mcp-server.mjs"],
+      "env": {
+        "LANXI_DATA_DIR": "<your-isolated-data-dir>"
+      }
+    }
+  }
+}
+```
+
+To open the Starfield 2.0 governance web UI separately, run the standalone server directly (macOS / Linux):
+
+```bash
+LANXI_STANDALONE=1 LANXI_DATA_DIR=<dir> PORT=39772 node <repo-path>/sidecars/starfield/server.mjs
+```
+
+Windows PowerShell equivalent:
+
+```powershell
+$env:LANXI_STANDALONE="1"; $env:LANXI_DATA_DIR="<dir>"; $env:PORT="39772"; node <repo-path>/sidecars/starfield/server.mjs
+```
+
+Then visit `http://127.0.0.1:39772/` for the full Starfield 2.0 governance workbench.
+
 <h2 id="mcp-tools">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/sec-tools-en-dark.svg">

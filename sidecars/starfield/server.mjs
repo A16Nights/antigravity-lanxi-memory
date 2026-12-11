@@ -1239,7 +1239,10 @@ server.listen(PORT, "127.0.0.1", () => {
     const __a = server.address();
     const __p = (__a && typeof __a === "object" && __a.port) ? __a.port : Number(PORT) || 0;
     const __u = `http://127.0.0.1:${__p}/`;
-    registerSidecarRuntime("lanxi-memory", { port: __p, url: __u });
+    // LANXI_STANDALONE=1：DSH 等独立宿主运行时跳过 Antigravity sidecar 注册，避免污染宿主运行时文件
+    if (String(process.env.LANXI_STANDALONE || "").trim() !== "1") {
+      registerSidecarRuntime("lanxi-memory", { port: __p, url: __u });
+    }
   } catch {}
 });
 
