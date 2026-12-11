@@ -6,7 +6,7 @@ import { createStarfieldLauncher, defaultDshDataDir } from "./ui-launcher.js";
 import { createUiPrefsStore, handleUiStateRequest } from "./ui-prefs.js";
 
 export const name = "dsh-lanxi-memory";
-export const version = "2.7.3";
+export const version = "2.7.4";
 
 export function resolveDshDataDir(config = {}) {
   const dir = config.dataDir || process.env.LANXI_DSH_DATA_DIR || defaultDshDataDir();
@@ -121,10 +121,10 @@ export function createDshLanxiRuntime(config = {}) {
   }
 
   /** 每轮自动静默召回：全程 fail-open，任何异常都返回原 assembly。 */
-  async function autoRecallHook(payload) {
+  async function autoRecallHook(payload, context) {
     if (!autoRecall) return payload;
     try {
-      const query = extractUserText(payload);
+      const query = extractUserText(payload) || extractUserText(context);
       if (!query) return payload;
       const result = await engine.recall({ query, limit: autoRecallLimit, detailLevel: "l0", touch: false });
       const section = buildAutoRecallSection(result, { maxChars: autoRecallMaxChars });
@@ -218,7 +218,7 @@ export function apply(ctx, config = {}) {
     if (tools && typeof tools.register === "function") {
       tryRegisterTools(agent, runtime);
     }
-    return agent;
+    // 重要：Cordis 事件监听器不可返回非 undefined 值，否则会短路截断下游插件（如 dsh-azure-glass lazy-tools）
   };
 
   // 工具注册：新版 DSH 真实 Cordis 运行时需通过 ctx.inject 拿到 agents / tools 服务
@@ -256,13 +256,20 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  // 每轮自动静默召回：监听 system-prompt/assemble 及常见提示词组装/会话钩子，fail-open
-  const RECALL_EVENTS = ["system-prompt/assemble", "prompt/assemble", "prompt-assemble", "chat/before", "message/before", "session/message"];
+  // 每轮自动静默召回：监听 system-prompt/assemble（严格洋葱中间件：先 await next()，绝不截断下游插件）
+  const RECALL_EVENTS = ["system-prompt/assemble", "prompt/assemble", "prompt-assemble"];
   const bindRecallHooks = (target) => {
     if (!target || typeof target.on !== "function") return;
     for (const evt of RECALL_EVENTS) {
       try {
-        target.on(evt, (payload) => runtime.autoRecallHook(payload));
+        target.on(evt, async (assembly, context, next) => {
+          const assembled = typeof next === "function" ? await next() : assembly;
+          try {
+            return await runtime.autoRecallHook(assembled, context);
+          } catch {
+            return assembled;
+          }
+        });
       } catch {}
     }
   };

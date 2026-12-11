@@ -286,9 +286,12 @@ test("DSH: 真实 Cordis 协议 ctx.inject([agents, tools]) + ({ agent }) 解构
           tools: null,
           on: (e, f) => { (handlers[e] ||= []).push(f); },
         });
-        // 模拟 DSH 派发 ({ agent }) 解构形式
+        // 模拟 DSH 派发 ({ agent }) 解构形式，且监听器必须返回 undefined 不截断下游插件
         assert.ok(handlers["agent/created"]?.length >= 1);
-        for (const f of handlers["agent/created"]) f({ agent: { ctx: { tools: { register: (d) => { singleRegistered.push(d); return () => disposers.push(d.name); } } } } });
+        for (const f of handlers["agent/created"]) {
+          const ret = f({ agent: { ctx: { tools: { register: (d) => { singleRegistered.push(d); return () => disposers.push(d.name); } } } } });
+          assert.equal(ret, undefined, "agent/created 监听器必须返回 undefined，避免短路截断下游插件");
+        }
       }
       if (deps.includes("systemPrompt")) {
         cb({ on: (e, f) => { (spHandlers[e] ||= []).push(f); } });
@@ -306,7 +309,14 @@ test("DSH: 真实 Cordis 协议 ctx.inject([agents, tools]) + ({ agent }) 解构
     }
     for (const d of disposers) assert.equal(typeof d, "string");
     assert.ok(spHandlers["system-prompt/assemble"]?.length >= 1, "应经 ctx.inject([systemPrompt]) 挂载 system-prompt/assemble");
-    for (const f of spHandlers["system-prompt/assemble"]) await f({ prompt: "你好" });
+    let downstreamCalled = false;
+    for (const f of spHandlers["system-prompt/assemble"]) {
+      await f({ prompt: "你好", sections: [] }, {}, async () => {
+        downstreamCalled = true;
+        return { prompt: "你好", sections: [], tools: [] };
+      });
+    }
+    assert.equal(downstreamCalled, true, "system-prompt/assemble 必须调用 next()，绝不截断下游中间件");
   } finally {
     rt?.dispose?.();
     rm(dataDir);
@@ -568,7 +578,7 @@ test("DSH ui-state 路由: 经 ctx.webServer.register 真实注册并可分发",
   } finally { rm(dir); }
 });
 
-test("DSH client.js 语法与沙箱运行时执行检查 + package.json client 声明 + 版本统一 2.7.3", async () => {
+test("DSH client.js 语法与沙箱运行时执行检查 + package.json client 声明 + 版本统一 2.7.4", async () => {
   const vm = await import("node:vm");
   const root = path.resolve(import.meta.dirname, "..");
   const client = fs.readFileSync(path.join(root, "dsh", "client.js"), "utf8");
@@ -626,11 +636,11 @@ test("DSH client.js 语法与沙箱运行时执行检查 + package.json client �
   if (typeof dispose === "function") dispose();
 
   const dshPkg = JSON.parse(fs.readFileSync(path.join(root, "dsh", "package.json"), "utf8"));
-  assert.equal(dshPkg.version, "2.7.3");
+  assert.equal(dshPkg.version, "2.7.4");
   assert.equal(dshPkg.exports["./client"], "./client.js");
   assert.deepEqual(dshPkg.dsh.client, { platform: "web", immediately: true });
   const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(rootPkg.version, "2.7.3");
+  assert.equal(rootPkg.version, "2.7.4");
   const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"));
-  assert.equal(plugin.version, "2.7.3");
+  assert.equal(plugin.version, "2.7.4");
 });
