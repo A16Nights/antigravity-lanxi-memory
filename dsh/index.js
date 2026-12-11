@@ -7,7 +7,7 @@ import { createUiPrefsStore, handleUiStateRequest } from "./ui-prefs.js";
 import { createDshAutoIngestor } from "./auto-ingest.js";
 
 export const name = "dsh-lanxi-memory";
-export const version = "2.8.1";
+export const version = "2.8.2";
 
 export function resolveDshDataDir(config = {}) {
   const dir = config.dataDir || process.env.LANXI_DSH_DATA_DIR || defaultDshDataDir();
@@ -292,7 +292,7 @@ export function apply(ctx, config = {}) {
   const sessionEventSeen = new WeakSet();
   const onSessionEvent = (...args) => {
     try {
-      const event = args.length >= 2 && typeof args[0] === "string"
+      const event = args.length >= 2 && args[1] && typeof args[1] === "object"
         ? args[1]
         : (args[0]?.event && typeof args[0].event === "object" ? args[0].event : args[0]);
       if (event && typeof event === "object") {

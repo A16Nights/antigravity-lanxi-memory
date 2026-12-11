@@ -185,17 +185,36 @@ export function createDshAutoIngestor(engine, opts = {}) {
     return { ingested: true, layer: "episodic" };
   }
 
-  function normalize(args) {
-    if (args.length >= 2 && typeof args[0] === "string") return { sessionId: args[0], event: args[1] };
-    const a = args[0];
-    const event = a?.event && typeof a.event === "object" ? a.event : a;
-    return { sessionId: (typeof a?.sessionId === "string" && a.sessionId) || event?.sessionId || "default", event };
+  function extractSessionId(sessionOrId, event) {
+    if (typeof sessionOrId === "string" && sessionOrId) return sessionOrId;
+    if (sessionOrId && typeof sessionOrId === "object") {
+      const id = sessionOrId.id || sessionOrId.sessionId || sessionOrId.header?.id;
+      if (typeof id === "string" && id) return id;
+    }
+    if (typeof event?.sessionId === "string" && event.sessionId) return event.sessionId;
+    return "default";
   }
 
-  /** 事件入口：兼容 (sessionId, event) / (event) / ({ sessionId, event })；始终返回 undefined。 */
+  function isSubagent(session) {
+    if (!session || typeof session !== "object") return false;
+    const h = session.header || session;
+    return h.origin === "subagent" || Number(h.delegationDepth) > 0;
+  }
+
+  function normalize(args) {
+    if (args.length >= 2 && args[1] && typeof args[1] === "object") {
+      return { session: args[0], sessionId: extractSessionId(args[0], args[1]), event: args[1] };
+    }
+    const a = args[0];
+    const event = a?.event && typeof a.event === "object" ? a.event : a;
+    return { session: a?.session, sessionId: extractSessionId(a?.session ?? a?.sessionId, event), event };
+  }
+
+  /** 事件入口：兼容 DSH 真实签名 (sessionObj, event) 及 (sessionId, event) / (event)；始终返回 undefined。 */
   function handleSessionEvent(...args) {
     try {
-      const { sessionId, event } = normalize(args);
+      const { session, sessionId, event } = normalize(args);
+      if (isSubagent(session)) return undefined;
       if (!event || typeof event !== "object" || seenEvents.has(event)) return undefined;
       seenEvents.add(event);
       const data = event.data;

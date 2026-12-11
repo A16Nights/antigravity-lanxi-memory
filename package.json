@@ -1,6 +1,6 @@
 {
   "name": "antigravity-lanxi-memory",
-  "version": "2.8.1",
+  "version": "2.8.2",
   "description": "Local-first cognitive graph memory plugin built primarily for Google Antigravity, with dedicated standalone support for DeepSeek Harness (DSH): 5-layer Markdown vault, CJK FTS5 + 4-way RRF, bitemporal conflict evolution, transactional rollback journal, and Starfield 2.0 visual governance workbench.",
   "type": "module",
   "license": "MIT",
