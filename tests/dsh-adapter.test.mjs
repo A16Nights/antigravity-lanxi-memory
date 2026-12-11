@@ -15,6 +15,7 @@ import {
 import { createLanxiToolDefs, TOOL_NAMES, executeLanxiTool } from "../dsh/tools.js";
 import { createStarfieldLauncher } from "../dsh/ui-launcher.js";
 import { getLanxiDataDir } from "../lib/engine-utils.mjs";
+import { createDshAutoIngestor, extractContentText, redactSecrets } from "../dsh/auto-ingest.js";
 
 function tmpDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -578,7 +579,7 @@ test("DSH ui-state 路由: 经 ctx.webServer.register 真实注册并可分发",
   } finally { rm(dir); }
 });
 
-test("DSH client.js 语法与沙箱运行时执行检查 + package.json client 声明 + 版本统一 2.7.5", async () => {
+test("DSH client.js 语法与沙箱运行时执行检查 + package.json client 声明 + 版本统一 2.8.0", async () => {
   const vm = await import("node:vm");
   const root = path.resolve(import.meta.dirname, "..");
   const client = fs.readFileSync(path.join(root, "dsh", "client.js"), "utf8");
@@ -634,11 +635,107 @@ test("DSH client.js 语法与沙箱运行时执行检查 + package.json client �
   if (typeof dispose === "function") dispose();
 
   const dshPkg = JSON.parse(fs.readFileSync(path.join(root, "dsh", "package.json"), "utf8"));
-  assert.equal(dshPkg.version, "2.7.5");
+  assert.equal(dshPkg.version, "2.8.0");
   assert.equal(dshPkg.exports["./client"], "./client.js");
   assert.deepEqual(dshPkg.dsh.client, { platform: "web", immediately: true });
   const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(rootPkg.version, "2.7.5");
+  assert.equal(rootPkg.version, "2.8.0");
   const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"));
-  assert.equal(plugin.version, "2.7.5");
+  assert.equal(plugin.version, "2.8.0");
+});
+
+test("DSH auto-ingest: extractContentText / redactSecrets 纯函数", () => {
+  assert.equal(extractContentText(" 纯文本 "), "纯文本");
+  assert.equal(extractContentText([{ type: "text", text: "a" }, { type: "tool_use", id: "x" }, "b"]), "a\nb");
+  assert.equal(extractContentText(null), "");
+  assert.ok(!redactSecrets("sk-abcdefghijklmnopqrstuvwx").includes("abcdefghijklmnopqrst"), "密钥应被掩码");
+});
+
+test("DSH auto-ingest: user/message + assistant/message 收录到 episodic 层，同一 event 重复派发只写一次", async () => {
+  const dataDir = tmpDir("dsh-ingest-");
+  const rt = createDshLanxiRuntime({ dataDir, autoOpenBrowser: false, spawnWorkers: false });
+  try {
+    assert.ok(rt.autoIngestor && typeof rt.autoIngestor.handleSessionEvent === "function");
+    const ue = { type: "user/message", data: { content: [{ type: "text", text: "请帮我总结海王星大气层的成分与风暴特征" }] } };
+    const ae = { type: "assistant/message", data: { message: { content: [{ type: "text", text: "海王星大气主要成分为氢和氦，含有甲烷，风暴表现为大暗斑。" }] } } };
+    assert.equal(rt.autoIngestor.handleSessionEvent("s1", ue), undefined);
+    assert.equal(rt.autoIngestor.handleSessionEvent(ue), undefined, "同一 event 再派发应被去重");
+    assert.equal(rt.autoIngestor.handleSessionEvent("s1", ae), undefined);
+    assert.equal(rt.autoIngestor.handleSessionEvent(ae), undefined);
+    const nodes = rt.engine.db.prepare("SELECT * FROM nodes WHERE source = 'auto-ingest'").all();
+    assert.equal(nodes.length, 1, "只应写入一条");
+    assert.equal(nodes[0].layer, "episodic");
+    assert.match(nodes[0].body, /海王星大气主要成分/);
+  } finally { rt.dispose(); rm(dataDir); }
+});
+
+test("DSH auto-ingest: 非用户消息与寒暄短句被跳过", () => {
+  const dataDir = tmpDir("dsh-ingest-skip-");
+  const rt = createDshLanxiRuntime({ dataDir, autoOpenBrowser: false, spawnWorkers: false });
+  try {
+    const ai = rt.autoIngestor;
+    ai.handleSessionEvent({ sessionId: "s", event: { type: "user/message", data: { source: { kind: "system" }, content: "这是一条足够长的系统注入文本内容" } } });
+    ai.handleSessionEvent({ sessionId: "s", event: { type: "assistant/message", data: { content: "系统回应内容" } } });
+    ai.handleSessionEvent("s2", { type: "user/message", data: { source: { form: "relay" }, content: "这是一条足够长的中继转发文本内容" } });
+    ai.handleSessionEvent("s2", { type: "assistant/message", data: { content: "中继回应" } });
+    ai.handleSessionEvent("s3", { type: "user/message", data: { content: "好的，谢谢" } });
+    ai.handleSessionEvent("s3", { type: "assistant/message", data: { content: "不客气" } });
+    assert.equal(rt.engine.db.prepare("SELECT COUNT(*) AS n FROM nodes WHERE source IN ('auto-ingest','verbatim-ingest','intimate-ingest')").get().n, 0);
+  } finally { rt.dispose(); rm(dataDir); }
+});
+
+test("DSH auto-ingest: 命中 intimatePatterns 分流到 intimate 层并完整保留双向原话", () => {
+  const dataDir = tmpDir("dsh-ingest-int-");
+  const rt = createDshLanxiRuntime({ dataDir, autoOpenBrowser: false, spawnWorkers: false });
+  try {
+    rt.engine.saveConfig({ ...rt.engine.loadConfig(), intimateFeatureEnabled: true, intimatePatterns: ["只属于我们的秘密"] });
+    const ai = rt.autoIngestor;
+    const r = ai.ingestTurn({ sessionId: "si", userText: "这是只属于我们的秘密：今晚一起去看流星雨吧", assistantText: "好，今晚十点在楼顶等你看流星雨。" });
+    assert.equal(r.ingested, true);
+    assert.equal(r.layer, "intimate");
+    const row = rt.engine.db.prepare("SELECT * FROM nodes WHERE layer = 'intimate'").get();
+    assert.ok(row);
+    assert.match(row.body, /今晚一起去看流星雨吧/);
+    assert.match(row.body, /今晚十点在楼顶/);
+    assert.match(JSON.stringify(row.tags ?? row.tags_json), /verbatim/);
+  } finally { rt.dispose(); rm(dataDir); }
+});
+
+test("DSH auto-ingest: 命中 verbatimPatterns 完整保留到 self 层", () => {
+  const dataDir = tmpDir("dsh-ingest-vb-");
+  const rt = createDshLanxiRuntime({ dataDir, autoOpenBrowser: false, spawnWorkers: false });
+  try {
+    rt.engine.saveConfig({ ...rt.engine.loadConfig(), verbatimPatterns: ["人生信条"], verbatimTags: ["custom-tag"] });
+    const r = rt.autoIngestor.ingestTurn({ sessionId: "sv", userText: "请记住我的人生信条：凡事预则立，不预则废，每日三省吾身。", assistantText: "已记住你的人生信条。" });
+    assert.equal(r.ingested, true);
+    assert.equal(r.layer, "self");
+    const row = rt.engine.db.prepare("SELECT * FROM nodes WHERE layer = 'self' AND source = 'verbatim-ingest'").get();
+    assert.ok(row);
+    assert.match(row.body, /凡事预则立/);
+    assert.match(row.body, /已记住你的人生信条/);
+    assert.match(JSON.stringify(row.tags ?? row.tags_json), /custom-tag/);
+  } finally { rt.dispose(); rm(dataDir); }
+});
+
+test("DSH auto-ingest: session/event 监听器返回 undefined 且 autoIngest=false 时跳过", async () => {
+  const mod = await import("../dsh/index.js");
+  const handlers = { root: [], inject: [] };
+  const ctx = {
+    effect: () => {},
+    on: (e, f) => { if (e === "session/event") handlers.root.push(f); },
+    inject: (deps, cb) => { if (deps.includes("sessions")) cb({ on: (e, f) => { if (e === "session/event") handlers.inject.push(f); } }); },
+  };
+  const dataDir = tmpDir("dsh-ingest-evt-");
+  const rt = mod.apply(ctx, { dataDir, autoOpenBrowser: false, spawnWorkers: false });
+  try {
+    assert.ok(handlers.root.length >= 1 && handlers.inject.length >= 1, "应在根 ctx 与 inject ctx 上都绑定 session/event");
+    const ev = { type: "user/message", data: { content: "请记录一条足够长的测试用户消息内容" } };
+    for (const f of handlers.root) assert.equal(f("sx", ev), undefined);
+    for (const f of handlers.inject) assert.equal(f("sx", ev), undefined, "重复 event 经另一监听器也不截断且返回 undefined");
+    const aev = { type: "assistant/message", data: { content: "足够长的助手回应内容" } };
+    for (const f of handlers.root) assert.equal(f("sx", aev), undefined);
+    assert.equal(rt.engine.db.prepare("SELECT COUNT(*) AS n FROM nodes WHERE source = 'auto-ingest'").get().n, 1);
+    rt.engine.saveConfig({ ...rt.engine.loadConfig(), autoIngest: false });
+    assert.deepEqual(rt.autoIngestor.ingestTurn({ sessionId: "sy", userText: "另一条足够长的用户消息内容", assistantText: "回应" }), { ingested: false, reason: "disabled" });
+  } finally { rt.dispose(); rm(dataDir); }
 });

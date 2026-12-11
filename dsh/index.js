@@ -4,9 +4,10 @@ import { LanxiEngine } from "../lib/engine.mjs";
 import { createLanxiToolDefs } from "./tools.js";
 import { createStarfieldLauncher, defaultDshDataDir } from "./ui-launcher.js";
 import { createUiPrefsStore, handleUiStateRequest } from "./ui-prefs.js";
+import { createDshAutoIngestor } from "./auto-ingest.js";
 
 export const name = "dsh-lanxi-memory";
-export const version = "2.7.5";
+export const version = "2.8.0";
 
 export function resolveDshDataDir(config = {}) {
   const dir = config.dataDir || process.env.LANXI_DSH_DATA_DIR || defaultDshDataDir();
@@ -113,6 +114,7 @@ export function createDshLanxiRuntime(config = {}) {
   const autoRecallMaxChars = config.autoRecallMaxChars || 1400;
 
   const tools = createLanxiToolDefs(engine, launcher, { autoOpenBrowser: config.autoOpenBrowser !== false });
+  const autoIngestor = createDshAutoIngestor(engine, { spawnWorkers: config.spawnWorkers });
 
   async function callTool(toolName, args = {}) {
     const tool = tools.find((t) => t.name === toolName);
@@ -153,9 +155,10 @@ export function createDshLanxiRuntime(config = {}) {
     try { engine.close(); } catch {}
     // 彻底回收 Starfield 2.0 独立子进程，避免孤儿进程与 SQLite 锁残留
     try { await launcher?.stop?.(); } catch {}
+    try { autoIngestor?.clear?.(); } catch {}
   }
 
-  return { dataDir, engine, launcher, uiPrefs, tools, callTool, autoRecallHook, config: { autoRecall, autoRecallLimit }, dispose };
+  return { dataDir, engine, launcher, uiPrefs, tools, callTool, autoRecallHook, autoIngestor, config: { autoRecall, autoRecallLimit }, dispose };
 }
 
 function tryRegisterTools(agent, runtime) {
@@ -284,6 +287,33 @@ export function apply(ctx, config = {}) {
       bindRecallHooks(ctx);
     }
   }
+
+  // 每轮对话自动收录：监听 session/event（监听器严格返回 undefined，绝不截断下游插件）
+  const sessionEventSeen = new WeakSet();
+  const onSessionEvent = (...args) => {
+    try {
+      const event = args.length >= 2 && typeof args[0] === "string"
+        ? args[1]
+        : (args[0]?.event && typeof args[0].event === "object" ? args[0].event : args[0]);
+      if (event && typeof event === "object") {
+        if (sessionEventSeen.has(event)) return undefined;
+        sessionEventSeen.add(event);
+      }
+      runtime.autoIngestor?.handleSessionEvent(...args);
+    } catch {}
+    return undefined;
+  };
+  const bindSessionEvents = (target) => {
+    try {
+      if (target && typeof target.on === "function") target.on("session/event", onSessionEvent);
+    } catch {}
+  };
+  if (typeof ctx?.inject === "function") {
+    try {
+      ctx.inject(["sessions"], (subCtx) => bindSessionEvents(subCtx));
+    } catch {}
+  }
+  bindSessionEvents(ctx);
 
   registerUiStateRoutes(ctx, runtime);
 
