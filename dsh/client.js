@@ -126,6 +126,10 @@ window.__ModuleLoader__.load({
       return h(Icon, { size: (props && props.size) || 18 });
     }
 
+    function RightSidebarTitle() {
+      return h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px" } }, h(Icon, { size: 15 }), "蓝汐记忆");
+    }
+
     // ── 插件配置页 ────────────────────────────────────────────────────────
     function ConfigPage({ prefs, onChange, dataDir }) {
       const [openErr, setOpenErr] = useState(null);
@@ -149,7 +153,8 @@ window.__ModuleLoader__.load({
       return h("div", { className: "__lxm_config" },
         h("div", { className: "__lxm_card" },
           h("h3", null, "蓝汐记忆 · 入口设置"),
-          h(Row, { title: "在左侧边栏显示蓝汐", desc: "关闭后立即从侧边栏移除，无需重启 DSH", field: "showInSidebar" }),
+          h(Row, { title: "在左侧边栏显示蓝汐", desc: "关闭后立即从左侧边栏移除，无需重启 DSH", field: "showInSidebar" }),
+          h(Row, { title: "在右侧边栏显示蓝汐", desc: "在右侧工具栏注册「蓝汐记忆」标签页，关闭后立即移除", field: "showInRightSidebar" }),
           h(Row, { title: "在顶栏 / 左上角显示快捷入口", desc: "在会话头部显示「✦ 蓝汐」按钮，一键进入星空 2.0", field: "showTopLeft" })),
         h("div", { className: "__lxm_card" },
           h("h3", null, "蓝汐星空 2.0 治理台"),
@@ -164,13 +169,15 @@ window.__ModuleLoader__.load({
     // ── 插件入口 ─────────────────────────────────────────────────────────
     function apply(ctx) {
       injectStyle();
-      const prefsRef = { current: { showInSidebar: true, showTopLeft: true } };
+      const prefsRef = { current: { showInSidebar: true, showInRightSidebar: true, showTopLeft: true } };
       const dataDirRef = { current: null };
+      let rightTabsSvc = null;
 
       // 0 延迟乐观刷新：先更新本地状态并即时注册/移除，再静默 POST 持久化
       const applyPrefs = (next) => {
         prefsRef.current = { ...prefsRef.current, ...next };
         syncSidebar();
+        syncRightSidebar();
         syncHeader();
         postState(next).catch(() => {});
       };
@@ -186,6 +193,61 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const renderStarfield = () =>
+        h(StarfieldPage, { prefs: prefsRef.current, onToggleSidebar: () => applyPrefs({ showInSidebar: !prefsRef.current.showInSidebar }) });
+
+      let rightTabDisposer = null;
+      let rightPaneDisposer = null;
+      let rightTitleDisposer = null;
+      const disposeRight = () => {
+        for (const fn of [rightTabDisposer, rightPaneDisposer, rightTitleDisposer]) {
+          try { fn?.(); } catch {}
+        }
+        rightTabDisposer = rightPaneDisposer = rightTitleDisposer = null;
+      };
+      const syncRightSidebar = () => {
+        if (prefsRef.current.showInRightSidebar) {
+          if (!rightPaneDisposer) {
+            rightPaneDisposer = ctx.slots.inject("sidebar.right.pane.tab", () =>
+              ctx.slots.register({ name: "sidebar.right.pane.tab", key: PANEL_KEY }, renderStarfield));
+          }
+          if (!rightTitleDisposer) {
+            rightTitleDisposer = ctx.slots.inject("sidebar.right.pane.tab.title", () =>
+              ctx.slots.register({ name: "sidebar.right.pane.tab.title", key: PANEL_KEY }, RightSidebarTitle));
+          }
+          if (!rightTabDisposer && rightTabsSvc && typeof rightTabsSvc.register === "function") {
+            try {
+              const d = rightTabsSvc.register({
+                id: PANEL_KEY,
+                kind: "lanxi-memory",
+                priority: "extension",
+                title: () => "蓝汐记忆",
+                guide: [{
+                  id: PANEL_KEY,
+                  order: 45,
+                  title: () => "蓝汐记忆",
+                  description: () => "蓝汐星空 2.0 长期记忆与认知图谱治理台（与苍蓝琉璃独立隔离）",
+                  icon: SidebarEntry,
+                }],
+              });
+              rightTabDisposer = typeof d === "function" ? d : () => {};
+            } catch {}
+          }
+        } else {
+          disposeRight();
+        }
+      };
+
+      if (typeof ctx.inject === "function") {
+        try {
+          ctx.inject(["sidebarRightTabs"], (subCtx) => {
+            rightTabsSvc = typeof subCtx?.get === "function" ? subCtx.get("sidebarRightTabs") : subCtx?.sidebarRightTabs;
+            syncRightSidebar();
+            if (typeof subCtx?.effect === "function") subCtx.effect(() => () => { rightTabsSvc = null; disposeRight(); });
+          });
+        } catch {}
+      }
+
       const navigateTo = () => {
         const nav = ctx.navigator || ctx.nav || ctx.navigation;
         if (nav && typeof nav.open === "function") { try { nav.open(PANEL_KEY); return; } catch {} }
@@ -196,8 +258,7 @@ window.__ModuleLoader__.load({
       };
 
       ctx.slots.inject("main", () =>
-        ctx.slots.register({ name: "main", key: PANEL_KEY }, () =>
-          h(StarfieldPage, { prefs: prefsRef.current, onToggleSidebar: () => applyPrefs({ showInSidebar: !prefsRef.current.showInSidebar }) })));
+        ctx.slots.register({ name: "main", key: PANEL_KEY }, renderStarfield));
 
       ctx.slots.inject("plugins.bundle.config", () =>
         ctx.slots.register({ name: "plugins.bundle.config", key: "dsh-lanxi-memory" }, () =>
@@ -217,19 +278,26 @@ window.__ModuleLoader__.load({
 
       // 先按默认配置立即挂载入口（0 延迟可见），再异步拉取持久化偏好同步
       syncSidebar();
+      syncRightSidebar();
       syncHeader();
 
       fetchState(false)
         .then((s) => {
-          prefsRef.current = { showInSidebar: s.showInSidebar !== false, showTopLeft: s.showTopLeft !== false };
+          prefsRef.current = {
+            showInSidebar: s.showInSidebar !== false,
+            showInRightSidebar: s.showInRightSidebar !== false,
+            showTopLeft: s.showTopLeft !== false,
+          };
           dataDirRef.current = s.dataDir || null;
           syncSidebar();
+          syncRightSidebar();
           syncHeader();
         })
         .catch(() => {});
 
       return () => {
         try { sidebarDisposer?.(); } catch {}
+        disposeRight();
         try { headerDisposer?.(); } catch {}
       };
     }

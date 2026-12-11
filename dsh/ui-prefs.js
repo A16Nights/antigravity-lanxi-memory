@@ -2,12 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 
 export const UI_PREFS_FILE = "dsh-ui-prefs.json";
-export const DEFAULT_UI_PREFS = Object.freeze({ showInSidebar: true, showTopLeft: true });
+export const DEFAULT_UI_PREFS = Object.freeze({ showInSidebar: true, showInRightSidebar: true, showTopLeft: true });
 
 function coerce(raw) {
   const out = { ...DEFAULT_UI_PREFS };
   if (raw && typeof raw === "object") {
     if (typeof raw.showInSidebar === "boolean") out.showInSidebar = raw.showInSidebar;
+    if (typeof raw.showInRightSidebar === "boolean") out.showInRightSidebar = raw.showInRightSidebar;
     if (typeof raw.showTopLeft === "boolean") out.showTopLeft = raw.showTopLeft;
   }
   return out;
@@ -48,6 +49,7 @@ export function createUiPrefsStore(dataDir) {
     const next = { ...cur };
     if (patch && typeof patch === "object") {
       if (typeof patch.showInSidebar === "boolean") next.showInSidebar = patch.showInSidebar;
+      if (typeof patch.showInRightSidebar === "boolean") next.showInRightSidebar = patch.showInRightSidebar;
       if (typeof patch.showTopLeft === "boolean") next.showTopLeft = patch.showTopLeft;
     }
     return write(next);
@@ -82,10 +84,12 @@ export async function handleUiStateRequest(runtime, prefs, req, res, url = new U
     } else if (running) {
       urlOut = `http://127.0.0.1:${runtime.launcher.defaultPort}/`;
     }
+    const curPrefs = prefs.read();
     return send(200, {
       ok: true,
-      showInSidebar: prefs.read().showInSidebar,
-      showTopLeft: prefs.read().showTopLeft,
+      showInSidebar: curPrefs.showInSidebar,
+      showInRightSidebar: curPrefs.showInRightSidebar,
+      showTopLeft: curPrefs.showTopLeft,
       running,
       url: urlOut,
       port: runtime.launcher.defaultPort,
@@ -104,9 +108,12 @@ export async function handleUiStateRequest(runtime, prefs, req, res, url = new U
     }
     if (!body || typeof body !== "object") return send(400, { ok: false, error: "invalid json body" });
     const hasSidebar = typeof body.showInSidebar === "boolean";
+    const hasRight = typeof body.showInRightSidebar === "boolean";
     const hasTop = typeof body.showTopLeft === "boolean";
-    const hasKeys = "showInSidebar" in body || "showTopLeft" in body;
-    if (hasKeys && !hasSidebar && !hasTop) return send(400, { ok: false, error: "showInSidebar / showTopLeft must be boolean" });
+    const hasKeys = "showInSidebar" in body || "showInRightSidebar" in body || "showTopLeft" in body;
+    if (hasKeys && !hasSidebar && !hasRight && !hasTop) {
+      return send(400, { ok: false, error: "showInSidebar / showInRightSidebar / showTopLeft must be boolean" });
+    }
     const saved = prefs.update(body);
     return send(200, { ok: true, ...saved });
   }

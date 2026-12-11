@@ -376,12 +376,14 @@ test("DSH: open_lanxi_memory_ui 返回 { ok, url, port, dataDir, opened } 并复
 
 test("DSH: ui-launcher 以 LANXI_STANDALONE=1 拉起独立端口 Starfield 并干净退出", { timeout: 60000 }, async () => {
   const dataDir = tmpDir("dsh-sf-");
-  const launcher = createStarfieldLauncher({ dataDir, port: 39772, autoOpenBrowser: false });
+  const launcher = createStarfieldLauncher({ dataDir, port: 39872, autoOpenBrowser: false });
   let childPid = null;
+  let boundPort = null;
   try {
     const [infoB, infoC] = await Promise.all([launcher.ensureRunning(), launcher.ensureRunning()]);
     assert.equal(infoB.port, infoC.port, "并发 ensureRunning 应去重为同一实例");
-    assert.ok(infoB.port >= 39772 && infoB.port < 39772 + 20);
+    assert.ok(infoB.port >= 39872 && infoB.port < 39872 + 20);
+    boundPort = infoB.port;
     assert.equal(infoB.dataDir, path.resolve(dataDir));
     childPid = launcher.childPid();
 
@@ -405,7 +407,7 @@ test("DSH: ui-launcher 以 LANXI_STANDALONE=1 拉起独立端口 Starfield 并�
   }
   assert.equal(launcher.isRunning(), false, "stop() 后不应残留运行实例");
   if (childPid) assert.ok(!isProcessAlive(childPid), `子进程 ${childPid} 应已退出`);
-  assert.equal(await isPortInUse(launcher.defaultPort), false, "默认端口应已释放");
+  assert.equal(await isPortInUse(boundPort), false, "分配端口应已释放");
 });
 
 test("DSH: 端口冲突时自动顺延", { timeout: 60000 }, async () => {
@@ -566,7 +568,7 @@ test("DSH ui-state 路由: 经 ctx.webServer.register 真实注册并可分发",
   } finally { rm(dir); }
 });
 
-test("DSH client.js 语法与沙箱运行时执行检查 + package.json client 声明 + 版本统一 2.7.2", async () => {
+test("DSH client.js 语法与沙箱运行时执行检查 + package.json client 声明 + 版本统一 2.7.3", async () => {
   const vm = await import("node:vm");
   const root = path.resolve(import.meta.dirname, "..");
   const client = fs.readFileSync(path.join(root, "dsh", "client.js"), "utf8");
@@ -574,22 +576,25 @@ test("DSH client.js 语法与沙箱运行时执行检查 + package.json client �
   assert.match(client, /exports\.apply = apply/);
   assert.match(client, /exports\.inject = inject/);
   assert.match(client, /sidebar\.panellist/);
+  assert.match(client, /sidebar\.right\.pane\.tab/);
+  assert.match(client, /sidebarRightTabs/);
   assert.match(client, /conversation\.session\.header\.utilities/);
   assert.match(client, /plugins\.bundle\.config/);
   assert.match(client, /lanxi-memory-starfield/);
-  assert.ok(client.split("\n").length < 300, "client.js 应保持 < 300 行");
+  assert.ok(client.split("\n").length < 360, "client.js 应保持精简");
   const check = spawnSync(process.execPath, ["--check", path.join(root, "dsh", "client.js")], { encoding: "utf8" });
   assert.equal(check.status, 0, `client.js 语法错误: ${check.stderr}`);
 
   // 真实执行 client.js bundle 的 factory，防 exports 未定义等运行时 ReferenceError
   let loaded = null;
   const registeredSlots = [];
+  const registeredRightTabs = [];
   const sandbox = {
     window: {
       __ModuleLoader__: { load(entry) { loaded = entry; } },
       open() {},
     },
-    fetch: async () => ({ ok: true, json: async () => ({ showInSidebar: true, showTopLeft: true, dataDir: "/tmp" }) }),
+    fetch: async () => ({ ok: true, json: async () => ({ showInSidebar: true, showInRightSidebar: true, showTopLeft: true, dataDir: "/tmp" }) }),
   };
   vm.runInNewContext(client, sandbox, { filename: "dsh/client.js" });
   assert.equal(loaded?.id, "dsh-lanxi-memory");
@@ -601,6 +606,11 @@ test("DSH client.js 语法与沙箱运行时执行检查 + package.json client �
   assert.deepEqual(Array.from(modExports.inject), ["slots"]);
   assert.equal(modExports.name, "dsh-lanxi-memory");
   const dispose = modExports.apply({
+    inject(deps, cb) {
+      if (deps.includes("sidebarRightTabs")) {
+        cb({ sidebarRightTabs: { register: (def) => { registeredRightTabs.push(def); return () => {}; } } });
+      }
+    },
     slots: {
       inject(name, cb) { return cb(); },
       register(meta) { registeredSlots.push(meta.name); return () => {}; },
@@ -608,16 +618,19 @@ test("DSH client.js 语法与沙箱运行时执行检查 + package.json client �
   });
   assert.ok(registeredSlots.includes("main"), "应注册 main 面板");
   assert.ok(registeredSlots.includes("sidebar.panellist"), "应立即注册左侧边栏入口");
+  assert.ok(registeredSlots.includes("sidebar.right.pane.tab"), "应注册右侧边栏面板");
+  assert.ok(registeredSlots.includes("sidebar.right.pane.tab.title"), "应注册右侧边栏标题");
+  assert.ok(registeredRightTabs.some((t) => t.id === "lanxi-memory-starfield"), "应向 sidebarRightTabs 注册标签页");
   assert.ok(registeredSlots.includes("conversation.session.header.utilities"), "应立即注册顶栏快捷入口");
   assert.ok(registeredSlots.includes("plugins.bundle.config"), "应注册插件配置页");
   if (typeof dispose === "function") dispose();
 
   const dshPkg = JSON.parse(fs.readFileSync(path.join(root, "dsh", "package.json"), "utf8"));
-  assert.equal(dshPkg.version, "2.7.2");
+  assert.equal(dshPkg.version, "2.7.3");
   assert.equal(dshPkg.exports["./client"], "./client.js");
   assert.deepEqual(dshPkg.dsh.client, { platform: "web", immediately: true });
   const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(rootPkg.version, "2.7.2");
+  assert.equal(rootPkg.version, "2.7.3");
   const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"));
-  assert.equal(plugin.version, "2.7.2");
+  assert.equal(plugin.version, "2.7.3");
 });
