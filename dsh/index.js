@@ -10,7 +10,7 @@ import { createUiPrefsStore, handleUiStateRequest } from "./ui-prefs.js";
 import { createDshAutoIngestor } from "./auto-ingest.js";
 
 export const name = "dsh-lanxi-memory";
-export const version = "2.8.5";
+export const version = "2.8.6";
 
 const DSH_TOOLS_PKG = "@deepseek-ai/dsh-tools";
 
@@ -162,6 +162,11 @@ export function createDshLanxiRuntime(config = {}) {
   const autoRecall = config.autoRecall !== false;
   const autoRecallLimit = config.autoRecallLimit || 5;
   const autoRecallMaxChars = config.autoRecallMaxChars || 1400;
+  // KV-Safe 会话级快照锁：同一会话后续轮次复用同一份 section，避免 system-prompt 每轮改写
+  // 导致本地模型（Strata/llama.cpp）KV-Cache 前缀击穿（v2.8.6）
+  const kvSafeRecall = config.kvSafeRecall !== false;
+  const recallSnapshotBySession = new Map();
+  const RECALL_SNAPSHOT_MAX_SESSIONS = 64;
 
   const tools = createLanxiToolDefs(engine, launcher, { autoOpenBrowser: config.autoOpenBrowser !== false });
   const autoIngestor = createDshAutoIngestor(engine, { spawnWorkers: config.spawnWorkers });
@@ -176,10 +181,54 @@ export function createDshLanxiRuntime(config = {}) {
   async function autoRecallHook(payload, context) {
     if (!autoRecall) return payload;
     try {
+      const sid = context?.sessionId || context?.session?.id || context?.scope?.id || payload?.sessionId || "";
+      let section;
+      if (kvSafeRecall && sid) {
+        const cached = recallSnapshotBySession.get(sid);
+        if (cached) {
+          // 命中快照：淘汰后重新插入，保持 Map 插入序为 LRU 语义
+          recallSnapshotBySession.delete(sid);
+          recallSnapshotBySession.set(sid, cached);
+          section = cached.section;
+        }
+      }
+      if (!section) {
+        section = await computeRecallSection(payload, context, sid);
+        if (section && kvSafeRecall && sid) {
+          if (recallSnapshotBySession.size >= RECALL_SNAPSHOT_MAX_SESSIONS) {
+            const oldest = recallSnapshotBySession.keys().next().value;
+            if (oldest !== undefined) recallSnapshotBySession.delete(oldest);
+          }
+          recallSnapshotBySession.set(sid, { section, createdAt: Date.now() });
+        }
+      }
+      if (!section) return payload;
+      if (payload && typeof payload === "object" && payload.assembly && typeof payload.assembly === "object") {
+        attachRecallToAssembly(payload.assembly, section);
+        return payload;
+      }
+      if (payload && typeof payload === "object" && (Array.isArray(payload.contexts) || Array.isArray(payload.sections))) {
+        attachRecallToAssembly(payload, section);
+        return payload;
+      }
+      if (payload && typeof payload === "object" && payload.assembly === "undefined") {
+        try {
+          payload.assembly = { sections: [section] };
+        } catch {}
+        return payload;
+      }
+      return payload;
+    } catch {
+      return payload;
+    }
+  }
+
+  /** 实际执行召回计算（KV-Safe 未命中或关闭时调用）。 */
+  async function computeRecallSection(payload, context, sid) {
+    try {
       const liveCfg = engine.loadConfig();
       const limit = Math.max(1, Number(liveCfg.recallWindow || autoRecallLimit || 6));
       const maxChars = Math.max(400, Number(liveCfg.autoRecallMaxChars || autoRecallMaxChars || 2000));
-      const sid = context?.sessionId || context?.session?.id || context?.scope?.id || payload?.sessionId || "";
       const query = extractUserText(payload) || extractUserText(context) || autoIngestor.getLastUserText(sid);
 
       const merged = [];
@@ -187,7 +236,7 @@ export function createDshLanxiRuntime(config = {}) {
       // 1) 固定附带核心高重要度规则/锚点节点（structural / anchor / self，确保长期约定跨会话常驻）
       try {
         const anchors = engine.db.prepare(
-          "SELECT id, layer, title, abstract FROM nodes WHERE lifecycle_state = 'active' AND layer IN ('anchor', 'structural', 'self') AND importance >= 0.75 ORDER BY importance DESC, updated_at DESC LIMIT 4"
+          "SELECT id, layer, title, abstract FROM nodes WHERE lifecycle_state = 'active' AND layer IN ('anchor', 'structural', 'self') AND importance >= 0.75 ORDER BY importance DESC, id ASC LIMIT 4"
         ).all();
         for (const a of anchors) {
           if (a?.id && !seenIds.has(a.id)) { seenIds.add(a.id); merged.push(a); }
@@ -203,25 +252,9 @@ export function createDshLanxiRuntime(config = {}) {
           merged.push(it);
         }
       }
-      const section = buildAutoRecallSection(merged, { maxChars });
-      if (!section) return payload;
-      if (payload && typeof payload === "object" && payload.assembly && typeof payload.assembly === "object") {
-        attachRecallToAssembly(payload.assembly, section);
-        return payload;
-      }
-      if (payload && typeof payload === "object" && (Array.isArray(payload.contexts) || Array.isArray(payload.sections))) {
-        attachRecallToAssembly(payload, section);
-        return payload;
-      }
-      if (payload && typeof payload === "object" && typeof payload.assembly === "undefined") {
-        try {
-          payload.assembly = { sections: [section] };
-        } catch {}
-        return payload;
-      }
-      return payload;
+      return buildAutoRecallSection(merged, { maxChars });
     } catch {
-      return payload;
+      return null;
     }
   }
 
@@ -230,6 +263,7 @@ export function createDshLanxiRuntime(config = {}) {
     // 彻底回收 Starfield 2.0 独立子进程，避免孤儿进程与 SQLite 锁残留
     try { await launcher?.stop?.(); } catch {}
     try { autoIngestor?.clear?.(); } catch {}
+    recallSnapshotBySession.clear();
   }
 
   return { dataDir, engine, launcher, uiPrefs, tools, callTool, autoRecallHook, autoIngestor, config: { autoRecall, autoRecallLimit }, dispose };

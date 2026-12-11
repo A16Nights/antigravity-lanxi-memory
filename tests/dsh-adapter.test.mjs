@@ -366,13 +366,13 @@ test("DSH: dsh/cordis.patch.yml 存在且包含插件声明", () => {
   assert.ok(pkg.exports?.["./cordis.patch.yml"]);
   assert.ok(Array.isArray(pkg.keywords) && pkg.keywords.includes("dsh-plugin"));
   assert.ok(pkg.peerDependencies?.["@deepseek-ai/cordis"]);
-  // v2.8.5：四处版本号统一
+  // v2.8.6：四处版本号统一
   const plugin = JSON.parse(fs.readFileSync(path.resolve("plugin.json"), "utf8"));
-  assert.equal(pkg.version, "2.8.5");
-  assert.equal(plugin.version, "2.8.5");
+  assert.equal(pkg.version, "2.8.6");
+  assert.equal(plugin.version, "2.8.6");
 });
 
-test("DSH v2.8.5: 宿主仅有 tools 服务（无 agents）时 ctx.inject([tools]) 可注册全部 16 个工具且不重复", async () => {
+test("DSH v2.8.6: 宿主仅有 tools 服务（无 agents）时 ctx.inject([tools]) 可注册全部 16 个工具且不重复", async () => {
   const mod = await import("../dsh/index.js");
   const dataDir = tmpDir("dsh-tools-only-");
   const injectCalls = [];
@@ -419,7 +419,7 @@ test("DSH v2.8.5: 宿主仅有 tools 服务（无 agents）时 ctx.inject([tools
   }
 });
 
-test("DSH v2.8.5: jsonSchemaToDshParams 把 JSON Schema 展开为 DSH defineTool 平铺格式", async () => {
+test("DSH v2.8.6: jsonSchemaToDshParams 把 JSON Schema 展开为 DSH defineTool 平铺格式", async () => {
   const mod = await import("../dsh/index.js");
   const { jsonSchemaToDshParams, withCompatSchema } = mod;
   const schema = {
@@ -469,7 +469,7 @@ test("DSH v2.8.5: jsonSchemaToDshParams 把 JSON Schema 展开为 DSH defineTool
   assert.equal(raw.input, schema);
 });
 
-test("DSH v2.8.5: autoRecallHook 在真实 nodes 表（lifecycle_state = 'active'）下稳定附带高重要度 anchor/structural 节点", async () => {
+test("DSH v2.8.6: autoRecallHook 在真实 nodes 表（lifecycle_state = 'active'）下稳定附带高重要度 anchor/structural 节点", async () => {
   const dataDir = tmpDir("dsh-anchor-");
   const rt = createDshLanxiRuntime({ dataDir, autoOpenBrowser: false });
   try {
@@ -738,7 +738,7 @@ test("DSH ui-state 路由: 经 ctx.webServer.register 真实注册并可分发",
   } finally { rm(dir); }
 });
 
-test("DSH client.js 语法与沙箱运行时执行检查 + package.json client 声明 + 版本统一 2.8.5", async () => {
+test("DSH client.js 语法与沙箱运行时执行检查 + package.json client 声明 + 版本统一 2.8.6", async () => {
   const vm = await import("node:vm");
   const root = path.resolve(import.meta.dirname, "..");
   const client = fs.readFileSync(path.join(root, "dsh", "client.js"), "utf8");
@@ -794,13 +794,13 @@ test("DSH client.js 语法与沙箱运行时执行检查 + package.json client �
   if (typeof dispose === "function") dispose();
 
   const dshPkg = JSON.parse(fs.readFileSync(path.join(root, "dsh", "package.json"), "utf8"));
-  assert.equal(dshPkg.version, "2.8.5");
+  assert.equal(dshPkg.version, "2.8.6");
   assert.equal(dshPkg.exports["./client"], "./client.js");
   assert.deepEqual(dshPkg.dsh.client, { platform: "web", immediately: true });
   const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(rootPkg.version, "2.8.5");
+  assert.equal(rootPkg.version, "2.8.6");
   const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"));
-  assert.equal(plugin.version, "2.8.5");
+  assert.equal(plugin.version, "2.8.6");
 });
 
 test("DSH auto-ingest: extractContentText / redactSecrets 纯函数", () => {
@@ -925,4 +925,49 @@ test("DSH auto-ingest: session/event 监听器返回 undefined 且 autoIngest=fa
     rt.engine.saveConfig({ ...rt.engine.loadConfig(), autoIngest: false });
     assert.deepEqual(rt.autoIngestor.ingestTurn({ sessionId: "sy", userText: "另一条足够长的用户消息内容", assistantText: "回应" }), { ingested: false, reason: "disabled" });
   } finally { rt.dispose(); rm(dataDir); }
+});
+test("DSH v2.8.6: autoRecallHook KV-Safe 会话级快照锁（同会话逐字节恒定 / 跨会话隔离 / kvSafeRecall:false 回退每轮重算）", async () => {
+  const dataDir = tmpDir("dsh-kvsafe-");
+  const rt = createDshLanxiRuntime({ dataDir, autoOpenBrowser: false });
+  const getCtx = (out) => {
+    const c = (out.assembly?.contexts || out.contexts || []).find((x) => x?.name === "lanxi-memory:auto-recall");
+    return c ? c.text : null;
+  };
+  const getSec = (out) => out.assembly?.sections?.find((s) => s.id === "lanxi-memory-dsh-recall")?.text ?? null;
+  try {
+    await rt.callTool("cg_write", { content: "海王星风速可达每小时 2100 公里，是太阳系最强风。", layer: "knowledge" });
+    await rt.callTool("cg_write", { content: "土卫六泰坦星拥有浓厚氮气大气层。", layer: "knowledge" });
+
+    const ctxA = { sessionId: "sess-kv-A" };
+    const out1 = await rt.autoRecallHook({ message: { content: "海王星的风速有多快？" }, assembly: { contexts: [], sections: [] } }, ctxA);
+    const t1 = getCtx(out1);
+    assert.ok(t1, "首轮应注入 auto-recall 上下文");
+    assert.ok(getSec(out1), "首轮应附加召回参考段落");
+    const out2 = await rt.autoRecallHook({ message: { content: "泰坦星的大气成分是什么？" }, assembly: { contexts: [], sections: [] } }, ctxA);
+    assert.equal(getCtx(out2), t1, "同一 sessionId 第二轮注入文本必须与首轮逐字节一致（KV-Cache 前缀不漂移）");
+    assert.equal(getSec(out2), getSec(out1), "同一 sessionId sections 文本也须逐字节一致");
+
+    const ctxB = { sessionId: "sess-kv-B" };
+    const outB = await rt.autoRecallHook({ message: { content: "泰坦星的大气成分是什么？" }, assembly: { contexts: [], sections: [] } }, ctxB);
+    const tB = getCtx(outB);
+    assert.ok(tB, "会话 B 应独立生成召回上下文");
+    assert.match(tB, /泰坦星/);
+    assert.notEqual(tB, t1, "不同 sessionId 各自独立计算，不应复用会话 A 的快照");
+    const out3 = await rt.autoRecallHook({ message: { content: "随便再问点别的" }, assembly: { contexts: [], sections: [] } }, ctxA);
+    assert.equal(getCtx(out3), t1, "会话 A 快照不受会话 B 影响");
+
+    const rt2 = createDshLanxiRuntime({ dataDir, kvSafeRecall: false, autoOpenBrowser: false });
+    try {
+      const ctxC = { sessionId: "sess-kv-C" };
+      const o1 = await rt2.autoRecallHook({ message: { content: "海王星的风速有多快？" }, assembly: { contexts: [], sections: [] } }, ctxC);
+      const o2 = await rt2.autoRecallHook({ message: { content: "泰坦星的大气成分是什么？" }, assembly: { contexts: [], sections: [] } }, ctxC);
+      assert.ok(getCtx(o1) && getCtx(o2));
+      assert.notEqual(getCtx(o2), getCtx(o1), "kvSafeRecall:false 时应每轮按当前问题重新召回");
+    } finally {
+      rt2.dispose();
+    }
+  } finally {
+    rt.dispose();
+    rm(dataDir);
+  }
 });
