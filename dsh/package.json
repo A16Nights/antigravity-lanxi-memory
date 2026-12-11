@@ -1,6 +1,6 @@
 {
   "name": "dsh-lanxi-memory",
-  "version": "2.7.1",
+  "version": "2.7.2",
   "description": "Lanxi Memory 的 DeepSeek Harness (DSH) 独立适配插件：零耦合苍蓝琉璃，数据与 Antigravity 蓝汐物理隔离，内置独立星空 2.0 网页服务，并提供侧边栏 / 顶栏快捷入口与独立治理台页面。",
   "type": "module",
   "main": "./index.js",

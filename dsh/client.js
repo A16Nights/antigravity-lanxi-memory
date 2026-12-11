@@ -8,6 +8,8 @@ window.__ModuleLoader__.load({
   id: "dsh-lanxi-memory",
   factory: (require) => {
     const module = { exports: {} };
+    const exports = module.exports;
+    Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
     const React = require("react");
     const h = React.createElement;
     const { useState, useEffect, useCallback } = React;
@@ -120,8 +122,8 @@ window.__ModuleLoader__.load({
       }, h(Icon, { size: 14 }), " 蓝汐");
     }
 
-    function SidebarEntry() {
-      return h("span", { className: "__lxm_icon", title: "蓝汐记忆 · 星空 2.0" }, h(Icon, { size: 16 }));
+    function SidebarEntry(props) {
+      return h(Icon, { size: (props && props.size) || 18 });
     }
 
     // ── 插件配置页 ────────────────────────────────────────────────────────
@@ -169,6 +171,7 @@ window.__ModuleLoader__.load({
       const applyPrefs = (next) => {
         prefsRef.current = { ...prefsRef.current, ...next };
         syncSidebar();
+        syncHeader();
         postState(next).catch(() => {});
       };
 
@@ -203,8 +206,8 @@ window.__ModuleLoader__.load({
       let headerDisposer = null;
       const syncHeader = () => {
         if (prefsRef.current.showTopLeft && !headerDisposer) {
-          headerDisposer = ctx.slots.inject("conversation.session.header.actions", () =>
-            ctx.slots.register({ name: "conversation.session.header.actions", id: "lanxi-memory-quick", order: 30 },
+          headerDisposer = ctx.slots.inject("conversation.session.header.utilities", () =>
+            ctx.slots.register({ name: "conversation.session.header.utilities", id: "lanxi-memory-quick", order: 30, label: "蓝汐记忆" },
               () => h(QuickEntry, { onOpen: navigateTo })));
         } else if (!prefsRef.current.showTopLeft && headerDisposer) {
           try { headerDisposer(); } catch {}
@@ -212,13 +215,18 @@ window.__ModuleLoader__.load({
         }
       };
 
+      // 先按默认配置立即挂载入口（0 延迟可见），再异步拉取持久化偏好同步
+      syncSidebar();
+      syncHeader();
+
       fetchState(false)
         .then((s) => {
           prefsRef.current = { showInSidebar: s.showInSidebar !== false, showTopLeft: s.showTopLeft !== false };
           dataDirRef.current = s.dataDir || null;
+          syncSidebar();
+          syncHeader();
         })
-        .catch(() => {})
-        .finally(() => { syncSidebar(); syncHeader(); });
+        .catch(() => {});
 
       return () => {
         try { sidebarDisposer?.(); } catch {}

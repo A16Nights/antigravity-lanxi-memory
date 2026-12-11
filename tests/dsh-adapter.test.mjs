@@ -566,26 +566,58 @@ test("DSH ui-state 路由: 经 ctx.webServer.register 真实注册并可分发",
   } finally { rm(dir); }
 });
 
-test("DSH client.js 语法检查 + package.json client 声明 + 版本统一 2.7.1", () => {
+test("DSH client.js 语法与沙箱运行时执行检查 + package.json client 声明 + 版本统一 2.7.2", async () => {
+  const vm = await import("node:vm");
   const root = path.resolve(import.meta.dirname, "..");
   const client = fs.readFileSync(path.join(root, "dsh", "client.js"), "utf8");
   assert.match(client, /window\.__ModuleLoader__\.load\(/);
   assert.match(client, /exports\.apply = apply/);
   assert.match(client, /exports\.inject = inject/);
   assert.match(client, /sidebar\.panellist/);
-  assert.match(client, /conversation\.session\.header\.actions/);
+  assert.match(client, /conversation\.session\.header\.utilities/);
   assert.match(client, /plugins\.bundle\.config/);
   assert.match(client, /lanxi-memory-starfield/);
   assert.ok(client.split("\n").length < 300, "client.js 应保持 < 300 行");
   const check = spawnSync(process.execPath, ["--check", path.join(root, "dsh", "client.js")], { encoding: "utf8" });
   assert.equal(check.status, 0, `client.js 语法错误: ${check.stderr}`);
 
+  // 真实执行 client.js bundle 的 factory，防 exports 未定义等运行时 ReferenceError
+  let loaded = null;
+  const registeredSlots = [];
+  const sandbox = {
+    window: {
+      __ModuleLoader__: { load(entry) { loaded = entry; } },
+      open() {},
+    },
+    fetch: async () => ({ ok: true, json: async () => ({ showInSidebar: true, showTopLeft: true, dataDir: "/tmp" }) }),
+  };
+  vm.runInNewContext(client, sandbox, { filename: "dsh/client.js" });
+  assert.equal(loaded?.id, "dsh-lanxi-memory");
+  const modExports = loaded.factory((dep) => {
+    if (dep === "react") return { createElement: () => ({}), useState: (v) => [v, () => {}], useEffect: () => {}, useCallback: (f) => f };
+    throw new Error(`unexpected dep: ${dep}`);
+  });
+  assert.equal(typeof modExports.apply, "function");
+  assert.deepEqual(Array.from(modExports.inject), ["slots"]);
+  assert.equal(modExports.name, "dsh-lanxi-memory");
+  const dispose = modExports.apply({
+    slots: {
+      inject(name, cb) { return cb(); },
+      register(meta) { registeredSlots.push(meta.name); return () => {}; },
+    },
+  });
+  assert.ok(registeredSlots.includes("main"), "应注册 main 面板");
+  assert.ok(registeredSlots.includes("sidebar.panellist"), "应立即注册左侧边栏入口");
+  assert.ok(registeredSlots.includes("conversation.session.header.utilities"), "应立即注册顶栏快捷入口");
+  assert.ok(registeredSlots.includes("plugins.bundle.config"), "应注册插件配置页");
+  if (typeof dispose === "function") dispose();
+
   const dshPkg = JSON.parse(fs.readFileSync(path.join(root, "dsh", "package.json"), "utf8"));
-  assert.equal(dshPkg.version, "2.7.1");
+  assert.equal(dshPkg.version, "2.7.2");
   assert.equal(dshPkg.exports["./client"], "./client.js");
   assert.deepEqual(dshPkg.dsh.client, { platform: "web", immediately: true });
   const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(rootPkg.version, "2.7.1");
+  assert.equal(rootPkg.version, "2.7.2");
   const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"));
-  assert.equal(plugin.version, "2.7.1");
+  assert.equal(plugin.version, "2.7.2");
 });
