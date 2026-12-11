@@ -3,9 +3,10 @@ import path from "node:path";
 import { LanxiEngine } from "../lib/engine.mjs";
 import { createLanxiToolDefs } from "./tools.js";
 import { createStarfieldLauncher, defaultDshDataDir } from "./ui-launcher.js";
+import { createUiPrefsStore, handleUiStateRequest } from "./ui-prefs.js";
 
 export const name = "dsh-lanxi-memory";
-export const version = "2.6.1";
+export const version = "2.7.0";
 
 export function resolveDshDataDir(config = {}) {
   const dir = config.dataDir || process.env.LANXI_DSH_DATA_DIR || defaultDshDataDir();
@@ -106,6 +107,7 @@ export function createDshLanxiRuntime(config = {}) {
     port: config.uiPort || 39772,
     autoOpenBrowser: config.autoOpenBrowser !== false,
   });
+  const uiPrefs = createUiPrefsStore(dataDir);
   const autoRecall = config.autoRecall !== false;
   const autoRecallLimit = config.autoRecallLimit || 5;
   const autoRecallMaxChars = config.autoRecallMaxChars || 1400;
@@ -153,7 +155,7 @@ export function createDshLanxiRuntime(config = {}) {
     try { await launcher?.stop?.(); } catch {}
   }
 
-  return { dataDir, engine, launcher, tools, callTool, autoRecallHook, config: { autoRecall, autoRecallLimit }, dispose };
+  return { dataDir, engine, launcher, uiPrefs, tools, callTool, autoRecallHook, config: { autoRecall, autoRecallLimit }, dispose };
 }
 
 function tryRegisterTools(agent, runtime) {
@@ -276,8 +278,58 @@ export function apply(ctx, config = {}) {
     }
   }
 
+  registerUiStateRoutes(ctx, runtime);
+
   ctx.provide?.("lanxiMemory", runtime);
   return runtime;
+}
+
+const UI_STATE_PATH = "/api/lanxi-memory/ui-state";
+
+/**
+ * 注册 /api/lanxi-memory/ui-state HTTP 路由（DSH 桌面端真实写法：ctx.webServer.register）。
+ * 返回 disposer；注册失败返回 false（已记录日志）。
+ */
+export function registerUiStateRoutes(ctx, runtime) {
+  const logger = ctx?.logger ?? console;
+  const handler = (req, res) => handleUiStateRequest(runtime, runtime.uiPrefs, req, res);
+  const registerOn = (target) => {
+    const webServer = target?.webServer;
+    if (!webServer || typeof webServer.register !== "function") return null;
+    return webServer.register({ kind: "exact", path: UI_STATE_PATH, handler }) ?? true;
+  };
+
+  const disposers = [];
+  const direct = registerOn(ctx);
+  if (direct !== null) {
+    if (typeof direct === "function") disposers.push(direct);
+  } else if (typeof ctx?.inject === "function") {
+    // webServer 为可选服务时，通过 ctx.inject 延迟获取
+    try {
+      const injected = ctx.inject(["webServer"], (subCtx) => {
+        const r = registerOn(subCtx);
+        if (typeof r === "function") disposers.push(r);
+      });
+      if (typeof injected === "function") disposers.push(injected);
+    } catch (e) {
+      logger.warn?.(`[dsh-lanxi-memory] 注册 ${UI_STATE_PATH} 路由失败（已忽略）:`, e?.message || e);
+    }
+  } else {
+    logger.warn?.(`[dsh-lanxi-memory] ctx.webServer 不可用，${UI_STATE_PATH} 未注册`);
+    return false;
+  }
+
+  if (disposers.length > 0) {
+    const disposeRoutes = () => {
+      while (disposers.length > 0) {
+        const fn = disposers.pop();
+        try { fn(); } catch {}
+      }
+    };
+    if (typeof ctx.effect === "function") ctx.effect(() => disposeRoutes, "dsh-lanxi-memory: ui-state routes");
+    else if (typeof ctx.on === "function") ctx.on("dispose", disposeRoutes);
+  }
+  return true;
 }
 
 export default { name, version, apply, createDshLanxiRuntime };

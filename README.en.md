@@ -223,6 +223,13 @@ Restart or reload Antigravity (`Ctrl+R`), enable **Lanxi Memory** in **Plugins**
 
 4. **Usage**: The plugin ships all 16 tools (15 `cg_*` cognitive graph tools + `open_lanxi_memory_ui`). Ask the agent to call `open_lanxi_memory_ui` to open the **Starfield 2.0 governance workbench** in a standalone browser page — served by an independent child process with `LANXI_STANDALONE=1` injected to skip Antigravity host registration, returning the access URL (default `http://127.0.0.1:39772/`). With `autoRecall` enabled, every user turn silently recalls the most relevant memories and injects them as a read-only reference section into the prompt — no manual `cg_recall` needed.
 
+5. **Built-in front-end entries (v2.7.0, matching the Antigravity Lanxi experience)**: The plugin ships its own DSH web client (`dsh/client.js`) with zero configuration. Each entry opens the standalone **Starfield 2.0** governance page (fully embedded, decoupled from Canglan Glass):
+   - **Left sidebar entry**: a star icon labeled "Lanxi Memory" in the sidebar;
+   - **Top-left / header quick entry**: a "✦ Lanxi" button in the conversation header (lifts and glows on hover) that jumps straight to the governance page;
+   - **"Show in sidebar" toggle**: available both in the governance page's top control bar and the plugin config page. Takes effect **instantly without restarting DSH**, and is persisted via `POST /api/lanxi-memory/ui-state` to `<dataDir>/dsh-ui-prefs.json`.
+   
+   Opening the governance page automatically calls `GET /api/lanxi-memory/ui-state?ensure=1` to launch the standalone Starfield server and embeds it in a full-screen `<iframe>`; the top bar offers refresh, open-in-new-window, and the sidebar toggle. The plugin config page (`plugins.bundle.config`) additionally provides a "Show quick entry in header / top-left" toggle, an "Open Lanxi Starfield 2.0" button, and the current isolated data directory.
+
 ### Option 2 · Generic Pure MCP Integration (DSH / Claude Desktop / Cursor / OpenCode)
 
 Add a standard stdio MCP server to your client's MCP configuration (point `LANXI_DATA_DIR` at a dedicated data directory to avoid sharing data with other hosts):

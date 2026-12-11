@@ -345,7 +345,8 @@ test("DSH: dsh/cordis.patch.yml 存在且包含插件声明", () => {
   assert.match(txt, /dsh-lanxi-memory/);
   assert.match(txt, /insert/);
   const pkg = JSON.parse(fs.readFileSync(path.resolve("dsh/package.json"), "utf8"));
-  assert.equal(pkg.version, "2.6.1");
+  const rootPkgVer = JSON.parse(fs.readFileSync(path.resolve("package.json"), "utf8")).version;
+  assert.equal(pkg.version, rootPkgVer, "dsh/package.json 版本须与根 package.json 一致");
   assert.equal(pkg.dsh?.bundle?.patch, "./cordis.patch.yml");
   assert.ok(pkg.exports?.["./cordis.patch.yml"]);
   assert.ok(Array.isArray(pkg.keywords) && pkg.keywords.includes("dsh-plugin"));
@@ -433,4 +434,139 @@ test("DSH: executeLanxiTool 未知工具与 cg_read 缺失节点抛错", async (
     rt.dispose();
     rm(dataDir);
   }
+});
+
+// ─── 2.7.0 UI 入口：ui-prefs 持久化 + ui-state 路由 + client 声明 ─────────
+import { createUiPrefsStore, DEFAULT_UI_PREFS, UI_PREFS_FILE, handleUiStateRequest } from "../dsh/ui-prefs.js";
+import { registerUiStateRoutes } from "../dsh/index.js";
+import { Readable } from "node:stream";
+
+function mockRes() {
+  return {
+    statusCode: 0, headers: {}, body: null,
+    setHeader(k, v) { this.headers[k] = v; },
+    end(b) { this.body = b ? JSON.parse(b) : null; },
+  };
+}
+function mockReq(method, body) {
+  const req = new Readable({ read() {} });
+  req.method = method; req.url = "/api/lanxi-memory/ui-state";
+  if (body !== undefined) req.push(Buffer.from(JSON.stringify(body)));
+  req.push(null);
+  return req;
+}
+function fakeRuntime(dataDir) {
+  return {
+    dataDir,
+    launcher: { isRunning: () => false, defaultPort: 39772, ensureRunning: async () => ({ url: "http://127.0.0.1:39772/", port: 39772 }) },
+    uiPrefs: createUiPrefsStore(dataDir),
+  };
+}
+
+test("DSH ui-prefs: 默认值 / 读写 / 持久化 / 损坏回退", () => {
+  const dir = tmpDir("dsh-prefs-");
+  try {
+    const s = createUiPrefsStore(dir);
+    assert.deepEqual(s.read(), { ...DEFAULT_UI_PREFS });
+    assert.equal(s.read().showInSidebar, true);
+    assert.equal(s.update({ showInSidebar: false }).showInSidebar, false);
+    assert.equal(s.update({ showTopLeft: "bad" }).showTopLeft, true, "非布尔应被忽略");
+    const s2 = createUiPrefsStore(dir);
+    assert.equal(s2.read().showInSidebar, false, "应从磁盘恢复");
+    assert.ok(fs.existsSync(path.join(dir, UI_PREFS_FILE)));
+    fs.writeFileSync(path.join(dir, UI_PREFS_FILE), "{corrupt", "utf8");
+    assert.deepEqual(createUiPrefsStore(dir).read(), { ...DEFAULT_UI_PREFS }, "损坏应回退默认值");
+  } finally { rm(dir); }
+});
+
+test("DSH ui-state: GET 返回状态，?ensure=1 拉起并返回 url", async () => {
+  const dir = tmpDir("dsh-state-");
+  try {
+    const rt = fakeRuntime(dir);
+    const res1 = mockRes();
+    await handleUiStateRequest(rt, rt.uiPrefs, mockReq("GET"), res1);
+    assert.equal(res1.statusCode, 200);
+    assert.equal(res1.body.ok, true);
+    assert.equal(res1.body.running, false);
+    assert.equal(res1.body.url, null);
+    assert.equal(res1.body.port, 39772);
+    assert.equal(res1.body.dataDir, dir);
+
+    const res2 = mockRes();
+    const req2 = mockReq("GET"); req2.url = "/api/lanxi-memory/ui-state?ensure=1";
+    await handleUiStateRequest(rt, rt.uiPrefs, req2, res2);
+    assert.equal(res2.body.running, true);
+    assert.equal(res2.body.url, "http://127.0.0.1:39772/");
+  } finally { rm(dir); }
+});
+
+test("DSH ui-state: POST 校验布尔并持久化；非法值 400；其他方法 405", async () => {
+  const dir = tmpDir("dsh-post-");
+  try {
+    const rt = fakeRuntime(dir);
+    const ok = mockRes();
+    await handleUiStateRequest(rt, rt.uiPrefs, mockReq("POST", { showInSidebar: false, showTopLeft: true }), ok);
+    assert.equal(ok.statusCode, 200);
+    assert.deepEqual({ showInSidebar: ok.body.showInSidebar, showTopLeft: ok.body.showTopLeft }, { showInSidebar: false, showTopLeft: true });
+    assert.equal(createUiPrefsStore(dir).read().showInSidebar, false, "应已落盘");
+
+    const bad = mockRes();
+    await handleUiStateRequest(rt, rt.uiPrefs, mockReq("POST", { showInSidebar: "yes" }), bad);
+    assert.equal(bad.statusCode, 400);
+    assert.equal(bad.body.ok, false);
+
+    const m = mockRes();
+    await handleUiStateRequest(rt, rt.uiPrefs, mockReq("DELETE"), m);
+    assert.equal(m.statusCode, 405);
+  } finally { rm(dir); }
+});
+
+test("DSH ui-state 路由: 经 ctx.webServer.register 真实注册并可分发", async () => {
+  const dir = tmpDir("dsh-route-");
+  try {
+    const rt = fakeRuntime(dir);
+    const routes = [];
+    const effects = [];
+    const ctx = {
+      webServer: { register: (def) => { routes.push(def); return () => {}; } },
+      effect: (fn) => effects.push(fn),
+      logger: { warn() {} },
+    };
+    assert.equal(registerUiStateRoutes(ctx, rt), true);
+    assert.equal(routes.length, 1);
+    assert.equal(routes[0].kind, "exact");
+    assert.equal(routes[0].path, "/api/lanxi-memory/ui-state");
+    const res = mockRes();
+    await routes[0].handler(mockReq("POST", { showTopLeft: false }), res);
+    assert.equal(res.body.showTopLeft, false);
+    const cleanup = effects[0]();
+    assert.equal(typeof cleanup, "function");
+
+    // 无 webServer 且无 inject → 返回 false 且不抛错
+    assert.equal(registerUiStateRoutes({ logger: { warn() {} } }, rt), false);
+  } finally { rm(dir); }
+});
+
+test("DSH client.js 语法检查 + package.json client 声明 + 版本统一 2.7.0", () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const client = fs.readFileSync(path.join(root, "dsh", "client.js"), "utf8");
+  assert.match(client, /window\.__ModuleLoader__\.load\(/);
+  assert.match(client, /exports\.apply = apply/);
+  assert.match(client, /exports\.inject = inject/);
+  assert.match(client, /sidebar\.panellist/);
+  assert.match(client, /conversation\.session\.header\.actions/);
+  assert.match(client, /plugins\.bundle\.config/);
+  assert.match(client, /lanxi-memory-starfield/);
+  assert.ok(client.split("\n").length < 300, "client.js 应保持 < 300 行");
+  const check = spawnSync(process.execPath, ["--check", path.join(root, "dsh", "client.js")], { encoding: "utf8" });
+  assert.equal(check.status, 0, `client.js 语法错误: ${check.stderr}`);
+
+  const dshPkg = JSON.parse(fs.readFileSync(path.join(root, "dsh", "package.json"), "utf8"));
+  assert.equal(dshPkg.version, "2.7.0");
+  assert.equal(dshPkg.exports["./client"], "./client.js");
+  assert.deepEqual(dshPkg.dsh.client, { platform: "web", immediately: true });
+  const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  assert.equal(rootPkg.version, "2.7.0");
+  const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"));
+  assert.equal(plugin.version, "2.7.0");
 });

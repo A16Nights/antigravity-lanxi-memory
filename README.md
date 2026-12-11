@@ -227,6 +227,13 @@ git clone https://github.com/A16Nights/antigravity-lanxi-memory.git ~/.gemini/co
 
 4. **使用方式**：插件内置全套 16 个工具（15 个 `cg_*` 认知图谱工具 + `open_lanxi_memory_ui`）。让 Agent 调用 `open_lanxi_memory_ui` 即可在独立浏览器页打开 **Starfield 2.0 星空治理台**——由独立子进程运行并注入 `LANXI_STANDALONE=1` 跳过 Antigravity 宿主注册，返回访问地址（默认 `http://127.0.0.1:39772/`）。开启 `autoRecall` 后，每轮用户消息都会自动静默召回最相关的记忆并以只读参考段落注入提示词，无需手动调用 `cg_recall`。
 
+5. **内置前端入口（v2.7.0，与 Antigravity 蓝汐一致的体验）**：插件自带 DSH web client（`dsh/client.js`），无需任何配置即可使用三处入口，点开即是独立的蓝汐星空 2.0 治理台页面（全屏嵌入，不耦合苍蓝琉璃）：
+   - **左侧边栏入口**：侧边栏「蓝汐记忆」星标图标，点击进入独立治理台页；
+   - **左上角 / 顶栏快捷入口**：会话头部「✦ 蓝汐」按钮（悬停微抬 + 发光），一键切换到治理台页；
+   - **「是否在侧边栏显示」开关**：治理台页顶部控制条与插件配置页均可切换，**即时生效、无需重启 DSH**，并通过 `POST /api/lanxi-memory/ui-state` 持久化到 `<dataDir>/dsh-ui-prefs.json`。
+   
+   治理台页进入时自动调用 `GET /api/lanxi-memory/ui-state?ensure=1` 拉起独立星空服务并以 `<iframe>` 全屏嵌入；顶部控制条提供刷新、新窗口打开与侧边栏显示快捷开关。插件配置页（`plugins.bundle.config`）另提供「在顶栏/左上角显示快捷入口」开关、「打开蓝汐星空 2.0」按钮与当前独立数据目录显示。
+
 ### 方式二 · 通用纯 MCP 接入（DSH / Claude Desktop / Cursor / OpenCode）
 
 在客户端的 MCP 配置中添加标准 stdio Server（`LANXI_DATA_DIR` 指向一个独立数据目录，避免与其他宿主共用数据）：
