@@ -7,7 +7,14 @@ import { createUiPrefsStore, handleUiStateRequest } from "./ui-prefs.js";
 import { createDshAutoIngestor } from "./auto-ingest.js";
 
 export const name = "dsh-lanxi-memory";
-export const version = "2.8.3";
+export const version = "2.8.4";
+
+// 在 DSH 宿主中动态加载 @deepseek-ai/dsh-tools 的 defineTool；纯 Node 单测环境优雅回退为 null
+let hostDefineTool = null;
+try {
+  const mod = await import("@deepseek-ai/dsh-tools");
+  if (typeof mod?.defineTool === "function") hostDefineTool = mod.defineTool;
+} catch {}
 
 export function resolveDshDataDir(config = {}) {
   const dir = config.dataDir || process.env.LANXI_DSH_DATA_DIR || defaultDshDataDir();
@@ -229,9 +236,32 @@ function tryRegisterTools(agent, runtime) {
   return false;
 }
 
-function withCompatSchema(def) {
+function withCompatSchema(def, defineToolFn = hostDefineTool) {
   if (!def || typeof def !== "object") return def;
-  const schema = def.input || def.inputSchema || def.parameters;
+  const schema = def.input || def.inputSchema || def.parameters || { type: "object", properties: {} };
+  if (typeof defineToolFn === "function") {
+    return defineToolFn({
+      name: def.name,
+      description: def.description,
+      parameters: schema,
+      output: {
+        schema: {
+          type: "object",
+          properties: { text: { type: "string" } },
+          required: ["text"],
+        },
+        render(value) {
+          if (typeof value === "string") return value;
+          if (value && typeof value.text === "string") return value.text;
+          return JSON.stringify(value ?? {}, null, 2);
+        },
+      },
+      async execute(args) {
+        const res = await def.execute(args || {});
+        return { text: typeof res === "string" ? res : JSON.stringify(res, null, 2) };
+      },
+    });
+  }
   return { ...def, input: schema, parameters: schema };
 }
 
