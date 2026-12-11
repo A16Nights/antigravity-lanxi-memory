@@ -215,25 +215,38 @@ git clone https://github.com/A16Nights/antigravity-lanxi-memory.git ~/.gemini/co
    }
    ```
 
-3. （可选）在 `cordis.patch.yml` 中按需覆盖默认配置：
+3. 在 `~/.dsh/profiles/desktop/cordis.patch.yml` 中配置插件，并**推荐同步挂载标准 MCP 客户端**（确保全部 16 个 `cg_*` 工具在任意 DSH 版本下 100% 稳定出现在工具面与 `tool_search` 中）：
 
    ```yaml
-   dsh-lanxi-memory:
-     dataDir: ~/.dsh/lanxi-memory   # 独立数据目录，也可用 LANXI_DSH_DATA_DIR 环境变量指定
-     uiPort: 39772                  # 星空 2.0 网页起始端口，冲突时自动顺延
-     autoRecall: true               # 每轮对话前自动静默召回相关记忆（fail-open，异常不阻塞会话）
-     autoRecallLimit: 5             # 自动召回条数上限
-     autoOpenBrowser: true          # 打开星空界面时自动唤起系统浏览器
+   - id: dsh-lanxi-memory
+     name: dsh-lanxi-memory
+     disabled: false
+     config:
+       dataDir: ~/.dsh/lanxi-memory   # 独立数据目录，也可用 LANXI_DSH_DATA_DIR 环境变量指定
+       uiPort: 39772                  # 星空 2.0 网页起始端口，冲突时自动顺延
+       autoRecall: true               # 自动静默召回（默认开启 KV-Safe 会话级快照锁，不击穿前缀缓存）
+       autoRecallLimit: 5             # 自动召回条数上限
+       autoOpenBrowser: true          # 打开星空界面时自动唤起系统浏览器
+
+   # 推荐配套：通过 DSH 原生 MCP Client 暴露全部 16 个 cg_* 工具（与上方 dataDir 保持一致）
+   - insert:
+       - id: mcp-lanxi-memory
+         name: '@deepseek-ai/dsh-mcp-client'
+         config:
+           serverName: lanxi-memory
+           transport: stdio
+           command: 'node'
+           args:
+             - '<仓库路径>/mcp-server.mjs'
+           env:
+             LANXI_DATA_DIR: '<与上方 dataDir 相同的独立数据目录>'
+           toolCallTimeoutMs: 60000
    ```
 
-4. **使用方式**：插件内置全套 16 个工具（15 个 `cg_*` 认知图谱工具 + `open_lanxi_memory_ui`）。让 Agent 调用 `open_lanxi_memory_ui` 即可在独立浏览器页打开 **Starfield 2.0 星空治理台**——由独立子进程运行并注入 `LANXI_STANDALONE=1` 跳过 Antigravity 宿主注册，返回访问地址（默认 `http://127.0.0.1:39772/`）。开启 `autoRecall` 后，每轮用户消息都会自动静默召回最相关的记忆并以只读参考段落注入提示词，无需手动调用 `cg_recall`。
-
-5. **内置前端入口（v2.7.0，与 Antigravity 蓝汐一致的体验）**：插件自带 DSH web client（`dsh/client.js`），无需任何配置即可使用三处入口，点开即是独立的蓝汐星空 2.0 治理台页面（全屏嵌入，不耦合苍蓝琉璃）：
-   - **左侧边栏入口**：侧边栏「蓝汐记忆」星标图标，点击进入独立治理台页；
-   - **左上角 / 顶栏快捷入口**：会话头部「✦ 蓝汐」按钮（悬停微抬 + 发光），一键切换到治理台页；
-   - **「是否在侧边栏显示」开关**：治理台页顶部控制条与插件配置页均可切换，**即时生效、无需重启 DSH**，并通过 `POST /api/lanxi-memory/ui-state` 持久化到 `<dataDir>/dsh-ui-prefs.json`。
-   
-   治理台页进入时自动调用 `GET /api/lanxi-memory/ui-state?ensure=1` 拉起独立星空服务并以 `<iframe>` 全屏嵌入；顶部控制条提供刷新、新窗口打开与侧边栏显示快捷开关。插件配置页（`plugins.bundle.config`）另提供「在顶栏/左上角显示快捷入口」开关、「打开蓝汐星空 2.0」按钮与当前独立数据目录显示。
+4. **内置双侧栏入口、自动收录与 KV-Safe 召回**：插件自带 DSH web client（`dsh/client.js`），无需额外依赖，点开即是独立的蓝汐星空 2.0 治理台页面（全屏嵌入，不耦合苍蓝琉璃）：
+   - **左侧边栏入口 + 右侧边栏标签页**：左侧边栏「蓝汐记忆」星标图标，或右侧边栏点 `+` 固定「蓝汐记忆」常驻标签页，边聊边看星图；
+   - **「左侧栏 / 右侧栏显示」实时开关**：治理台页顶栏与插件配置页均可 0 延迟切换，**即时生效、无需重启 DSH**，持久化至 `<dataDir>/dsh-ui-prefs.json`；
+   - **每轮自动收录 + KV-Safe 自动召回**：自动监听对话流完成情景收录、心事原典与 `intimate` 私密层本地零外发分流；自动召回默认启用 **KV-Safe 会话快照锁**，同会话内逐字节恒定复用，保住本地/云端模型 99% 前缀缓存命中率。
 
 ### 方式二 · 通用纯 MCP 接入（DSH / Claude Desktop / Cursor / OpenCode）
 

@@ -211,25 +211,38 @@ Restart or reload Antigravity (`Ctrl+R`), enable **Lanxi Memory** in **Plugins**
    }
    ```
 
-3. (Optional) Override defaults in `cordis.patch.yml`:
+3. Configure the plugin in `~/.dsh/profiles/desktop/cordis.patch.yml`, and **pair it with the standard MCP client** (recommended — guarantees all 16 `cg_*` tools are reliably exposed in the tool surface and `tool_search` across all DSH versions):
 
    ```yaml
-   dsh-lanxi-memory:
-     dataDir: ~/.dsh/lanxi-memory   # Isolated data dir; also settable via LANXI_DSH_DATA_DIR env var
-     uiPort: 39772                  # Starting port for the Starfield 2.0 UI; auto-increments on conflict
-     autoRecall: true               # Silent per-turn memory recall before each chat turn (fail-open, never blocks)
-     autoRecallLimit: 5             # Max memories injected per auto-recall
-     autoOpenBrowser: true          # Auto-launch the system browser when opening the Starfield UI
+   - id: dsh-lanxi-memory
+     name: dsh-lanxi-memory
+     disabled: false
+     config:
+       dataDir: ~/.dsh/lanxi-memory   # Isolated data dir; also settable via LANXI_DSH_DATA_DIR env var
+       uiPort: 39772                  # Starting port for the Starfield 2.0 UI; auto-increments on conflict
+       autoRecall: true               # Silent auto-recall (KV-Safe session snapshot lock enabled by default)
+       autoRecallLimit: 5             # Max memories injected per auto-recall
+       autoOpenBrowser: true          # Auto-launch the system browser when opening the Starfield UI
+
+   # Recommended: mount all 16 cg_* tools via DSH's native MCP client (point LANXI_DATA_DIR to the same dataDir)
+   - insert:
+       - id: mcp-lanxi-memory
+         name: '@deepseek-ai/dsh-mcp-client'
+         config:
+           serverName: lanxi-memory
+           transport: stdio
+           command: 'node'
+           args:
+             - '<repo-path>/mcp-server.mjs'
+           env:
+             LANXI_DATA_DIR: '<same isolated data dir as dataDir above>'
+           toolCallTimeoutMs: 60000
    ```
 
-4. **Usage**: The plugin ships all 16 tools (15 `cg_*` cognitive graph tools + `open_lanxi_memory_ui`). Ask the agent to call `open_lanxi_memory_ui` to open the **Starfield 2.0 governance workbench** in a standalone browser page — served by an independent child process with `LANXI_STANDALONE=1` injected to skip Antigravity host registration, returning the access URL (default `http://127.0.0.1:39772/`). With `autoRecall` enabled, every user turn silently recalls the most relevant memories and injects them as a read-only reference section into the prompt — no manual `cg_recall` needed.
-
-5. **Built-in front-end entries (v2.7.0, matching the Antigravity Lanxi experience)**: The plugin ships its own DSH web client (`dsh/client.js`) with zero configuration. Each entry opens the standalone **Starfield 2.0** governance page (fully embedded, decoupled from Canglan Glass):
-   - **Left sidebar entry**: a star icon labeled "Lanxi Memory" in the sidebar;
-   - **Top-left / header quick entry**: a "✦ Lanxi" button in the conversation header (lifts and glows on hover) that jumps straight to the governance page;
-   - **"Show in sidebar" toggle**: available both in the governance page's top control bar and the plugin config page. Takes effect **instantly without restarting DSH**, and is persisted via `POST /api/lanxi-memory/ui-state` to `<dataDir>/dsh-ui-prefs.json`.
-   
-   Opening the governance page automatically calls `GET /api/lanxi-memory/ui-state?ensure=1` to launch the standalone Starfield server and embeds it in a full-screen `<iframe>`; the top bar offers refresh, open-in-new-window, and the sidebar toggle. The plugin config page (`plugins.bundle.config`) additionally provides a "Show quick entry in header / top-left" toggle, an "Open Lanxi Starfield 2.0" button, and the current isolated data directory.
+4. **Built-in dual-sidebar entries, auto-ingest & KV-Safe recall**: The plugin ships its own DSH web client (`dsh/client.js`) with zero external dependencies, opening the standalone **Starfield 2.0** governance page (fully embedded, decoupled from Canglan Glass):
+   - **Left sidebar entry & right sidebar tab**: click the star icon in the left sidebar, or pin the "Lanxi Memory" tab in the right sidebar (`+`) alongside your chat;
+   - **Instant visibility toggles**: toggle left/right sidebar visibility in either the top bar or plugin config page — takes effect **instantly without restarting DSH** and persists to `<dataDir>/dsh-ui-prefs.json`;
+   - **Per-turn auto-ingest + KV-Safe auto-recall**: automatically ingests episodic turns and routes sensitive/intimate memories into local zero-exfiltration storage; auto-recall locks a byte-identical snapshot per session by default to preserve 99% prompt KV-cache hit rates.
 
 ### Option 2 · Generic Pure MCP Integration (DSH / Claude Desktop / Cursor / OpenCode)
 
