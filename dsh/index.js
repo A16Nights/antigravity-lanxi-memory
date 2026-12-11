@@ -6,7 +6,7 @@ import { createStarfieldLauncher, defaultDshDataDir } from "./ui-launcher.js";
 import { createUiPrefsStore, handleUiStateRequest } from "./ui-prefs.js";
 
 export const name = "dsh-lanxi-memory";
-export const version = "2.7.4";
+export const version = "2.7.5";
 
 export function resolveDshDataDir(config = {}) {
   const dir = config.dataDir || process.env.LANXI_DSH_DATA_DIR || defaultDshDataDir();

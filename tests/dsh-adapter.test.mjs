@@ -578,7 +578,7 @@ test("DSH ui-state 路由: 经 ctx.webServer.register 真实注册并可分发",
   } finally { rm(dir); }
 });
 
-test("DSH client.js 语法与沙箱运行时执行检查 + package.json client 声明 + 版本统一 2.7.4", async () => {
+test("DSH client.js 语法与沙箱运行时执行检查 + package.json client 声明 + 版本统一 2.7.5", async () => {
   const vm = await import("node:vm");
   const root = path.resolve(import.meta.dirname, "..");
   const client = fs.readFileSync(path.join(root, "dsh", "client.js"), "utf8");
@@ -588,7 +588,6 @@ test("DSH client.js 语法与沙箱运行时执行检查 + package.json client �
   assert.match(client, /sidebar\.panellist/);
   assert.match(client, /sidebar\.right\.pane\.tab/);
   assert.match(client, /sidebarRightTabs/);
-  assert.match(client, /conversation\.session\.header\.utilities/);
   assert.match(client, /plugins\.bundle\.config/);
   assert.match(client, /lanxi-memory-starfield/);
   assert.ok(client.split("\n").length < 360, "client.js 应保持精简");
@@ -631,16 +630,15 @@ test("DSH client.js 语法与沙箱运行时执行检查 + package.json client �
   assert.ok(registeredSlots.includes("sidebar.right.pane.tab"), "应注册右侧边栏面板");
   assert.ok(registeredSlots.includes("sidebar.right.pane.tab.title"), "应注册右侧边栏标题");
   assert.ok(registeredRightTabs.some((t) => t.id === "lanxi-memory-starfield"), "应向 sidebarRightTabs 注册标签页");
-  assert.ok(registeredSlots.includes("conversation.session.header.utilities"), "应立即注册顶栏快捷入口");
   assert.ok(registeredSlots.includes("plugins.bundle.config"), "应注册插件配置页");
   if (typeof dispose === "function") dispose();
 
   const dshPkg = JSON.parse(fs.readFileSync(path.join(root, "dsh", "package.json"), "utf8"));
-  assert.equal(dshPkg.version, "2.7.4");
+  assert.equal(dshPkg.version, "2.7.5");
   assert.equal(dshPkg.exports["./client"], "./client.js");
   assert.deepEqual(dshPkg.dsh.client, { platform: "web", immediately: true });
   const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(rootPkg.version, "2.7.4");
+  assert.equal(rootPkg.version, "2.7.5");
   const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"));
-  assert.equal(plugin.version, "2.7.4");
+  assert.equal(plugin.version, "2.7.5");
 });
