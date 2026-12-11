@@ -1,5 +1,8 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 import { LanxiEngine } from "../lib/engine.mjs";
 import { createLanxiToolDefs } from "./tools.js";
 import { createStarfieldLauncher, defaultDshDataDir } from "./ui-launcher.js";
@@ -7,13 +10,40 @@ import { createUiPrefsStore, handleUiStateRequest } from "./ui-prefs.js";
 import { createDshAutoIngestor } from "./auto-ingest.js";
 
 export const name = "dsh-lanxi-memory";
-export const version = "2.8.4";
+export const version = "2.8.5";
 
-// 在 DSH 宿主中动态加载 @deepseek-ai/dsh-tools 的 defineTool；纯 Node 单测环境优雅回退为 null
+const DSH_TOOLS_PKG = "@deepseek-ai/dsh-tools";
+
+/**
+ * 在 DSH 宿主中动态加载 @deepseek-ai/dsh-tools 的 defineTool。
+ * 插件经 Windows Junction 软链挂载时，Node ESM 按 realpath 向上查找可能解析不到该包，
+ * 因此回退为 createRequire 从 cwd 及 $DSH_HOME/profiles/desktop 逐级解析。
+ * 纯 Node 单测环境全失败时优雅返回 null。
+ */
+export async function loadHostDefineTool() {
+  try {
+    const mod = await import(DSH_TOOLS_PKG);
+    if (typeof mod?.defineTool === "function") return mod.defineTool;
+  } catch {}
+  const bases = [
+    process.cwd(),
+    process.env.DSH_HOME ? path.join(process.env.DSH_HOME, "profiles", "desktop") : "",
+    path.join(os.homedir(), ".dsh", "profiles", "desktop"),
+  ].filter(Boolean);
+  for (const base of bases) {
+    try {
+      const req = createRequire(path.join(base, "package.json"));
+      const resolved = req.resolve(DSH_TOOLS_PKG);
+      const mod = await import(pathToFileURL(resolved).href);
+      if (typeof mod?.defineTool === "function") return mod.defineTool;
+    } catch {}
+  }
+  return null;
+}
+
 let hostDefineTool = null;
 try {
-  const mod = await import("@deepseek-ai/dsh-tools");
-  if (typeof mod?.defineTool === "function") hostDefineTool = mod.defineTool;
+  hostDefineTool = await loadHostDefineTool();
 } catch {}
 
 export function resolveDshDataDir(config = {}) {
@@ -157,7 +187,7 @@ export function createDshLanxiRuntime(config = {}) {
       // 1) 固定附带核心高重要度规则/锚点节点（structural / anchor / self，确保长期约定跨会话常驻）
       try {
         const anchors = engine.db.prepare(
-          "SELECT id, layer, title, abstract FROM nodes WHERE archived = 0 AND layer IN ('anchor', 'structural', 'self') AND importance >= 0.75 ORDER BY importance DESC, updated_at DESC LIMIT 4"
+          "SELECT id, layer, title, abstract FROM nodes WHERE lifecycle_state = 'active' AND layer IN ('anchor', 'structural', 'self') AND importance >= 0.75 ORDER BY importance DESC, updated_at DESC LIMIT 4"
         ).all();
         for (const a of anchors) {
           if (a?.id && !seenIds.has(a.id)) { seenIds.add(a.id); merged.push(a); }
@@ -205,12 +235,14 @@ export function createDshLanxiRuntime(config = {}) {
   return { dataDir, engine, launcher, uiPrefs, tools, callTool, autoRecallHook, autoIngestor, config: { autoRecall, autoRecallLimit }, dispose };
 }
 
-function tryRegisterTools(agent, runtime) {
+function tryRegisterTools(agent, runtime, registeredTools = new WeakSet()) {
   try {
     const tools = agent?.ctx?.tools || agent?.tools;
     if (!tools || typeof tools.register !== "function") return false;
+    // 同一 apply 内 tools 服务注入与 agents 事件可能指向同一 tools 实例，避免重复注册
+    if (registeredTools.has(tools)) return true;
     // DSH 真实 API 为 register(singleDef) 逐个注册；兼容仅接收数组的 mock/旧实现
-    const defs = runtime.tools.map(withCompatSchema);
+    const defs = runtime.tools.map((def) => withCompatSchema(def));
     let okCount = 0;
     const disposers = [];
     const registerOne = (def) => {
@@ -231,19 +263,39 @@ function tryRegisterTools(agent, runtime) {
       }
     }
     if (disposers.length > 0) runtime._toolDisposers = (runtime._toolDisposers || []).concat(disposers);
+    if (okCount > 0) registeredTools.add(tools);
     return okCount > 0;
   } catch {}
   return false;
 }
 
-function withCompatSchema(def, defineToolFn = hostDefineTool) {
+/**
+ * 把 JSON Schema（{ type: "object", properties, required }）转换为 DSH defineTool 期望的平铺属性字典；
+ * 已是平铺对象 / 空对象时安全透传。
+ */
+export function jsonSchemaToDshParams(schema) {
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) return schema ?? {};
+  const props = schema.properties;
+  if (!props || typeof props !== "object" || Array.isArray(props)) return schema;
+  const required = Array.isArray(schema.required) ? new Set(schema.required) : null;
+  const out = {};
+  for (const [key, raw] of Object.entries(props)) {
+    if (!raw || typeof raw !== "object") { out[key] = raw; continue; }
+    const prop = { ...raw };
+    if (required?.has(key)) prop.required = true;
+    out[key] = prop;
+  }
+  return out;
+}
+
+export function withCompatSchema(def, defineToolFn = hostDefineTool) {
   if (!def || typeof def !== "object") return def;
   const schema = def.input || def.inputSchema || def.parameters || { type: "object", properties: {} };
   if (typeof defineToolFn === "function") {
     return defineToolFn({
       name: def.name,
       description: def.description,
-      parameters: schema,
+      parameters: jsonSchemaToDshParams(schema),
       output: {
         schema: {
           type: "object",
@@ -282,22 +334,39 @@ export function apply(ctx, config = {}) {
     ctx.effect(() => () => { try { runtime.dispose(); } catch {} });
   }
 
+  // 本次 apply 内已注册过的 tools 实例（tools 服务注入与 agents 事件共用，避免重复注册）
+  const registeredTools = new WeakSet();
+  const register = (agent) => tryRegisterTools(agent, runtime, registeredTools);
+
   const onAgentCreated = (payload) => {
     const agent = normalizeAgent(payload);
     const tools = agent?.ctx?.tools || agent?.tools;
     if (tools && typeof tools.register === "function") {
-      tryRegisterTools(agent, runtime);
+      register(agent);
     }
     // 重要：Cordis 事件监听器不可返回非 undefined 值，否则会短路截断下游插件（如 dsh-azure-glass lazy-tools）
   };
 
-  // 工具注册：新版 DSH 真实 Cordis 运行时需通过 ctx.inject 拿到 agents / tools 服务
+  // 工具注册：真实 DSH 宿主仅提供 "tools" 服务（没有 "agents"），必须单独注入，
+  // 否则 inject(["agents", "tools"]) 要求两者同时存在，回调永远不执行，工具无法挂载。
   if (typeof ctx?.inject === "function") {
     try {
-      ctx.inject(["agents", "tools"], (subCtx) => {
+      ctx.inject(["tools"], (subCtx) => {
+        try {
+          if (subCtx?.tools && typeof subCtx.tools.register === "function") {
+            register({ ctx: subCtx });
+          }
+        } catch {}
+      });
+    } catch (e) {
+      logger.warn?.("[dsh-lanxi-memory] inject([tools]) 失败（已忽略）:", e?.message || e);
+    }
+    // 兼容旧版 / mock 宿主的 agents 服务（可选，与 tools 注入互不阻塞；WeakSet 去重）
+    try {
+      ctx.inject(["agents"], (subCtx) => {
         try {
           const list = subCtx?.agents?.list?.();
-          if (Array.isArray(list)) for (const agent of list) tryRegisterTools(agent, runtime);
+          if (Array.isArray(list)) for (const agent of list) register(agent);
         } catch {}
         try {
           if (typeof subCtx?.on === "function") subCtx.on("agent/created", onAgentCreated);
@@ -305,19 +374,14 @@ export function apply(ctx, config = {}) {
         try {
           if (typeof subCtx?.on === "function") subCtx.on("agent-created", onAgentCreated);
         } catch {}
-        try {
-          if (subCtx?.tools && typeof subCtx.tools.register === "function") {
-            tryRegisterTools({ ctx: subCtx }, runtime);
-          }
-        } catch {}
       });
     } catch (e) {
-      logger.warn?.("[dsh-lanxi-memory] inject([agents, tools]) 失败（已忽略）:", e?.message || e);
+      logger.warn?.("[dsh-lanxi-memory] inject([agents]) 失败（已忽略）:", e?.message || e);
     }
   } else {
     // 旧版/简化 ctx：若 ctx 自身已有 tools 则直接注册，否则监听 agent/created
     try {
-      if (!tryRegisterTools({ ctx }, runtime) && typeof ctx.on === "function") {
+      if (!register({ ctx }) && typeof ctx.on === "function") {
         ctx.on("agent/created", onAgentCreated);
         ctx.on("agent-created", onAgentCreated);
       }

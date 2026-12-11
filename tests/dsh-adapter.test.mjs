@@ -268,7 +268,7 @@ test("DSH: apply 在 agent/created 时向 agent.ctx.tools.register 注册工具"
   }
 });
 
-test("DSH: 真实 Cordis 协议 ctx.inject([agents, tools]) + ({ agent }) 解构注册工具并回收", async () => {
+test("DSH: 真实 Cordis 协议 ctx.inject([tools]) + ctx.inject([agents]) + ({ agent }) 解构注册工具并回收", async () => {
   const mod = await import("../dsh/index.js");
   const dataDir = tmpDir("dsh-inject-");
   const calls = [];
@@ -280,7 +280,7 @@ test("DSH: 真实 Cordis 协议 ctx.inject([agents, tools]) + ({ agent }) 解构
     effect: () => {},
     inject: (deps, cb) => {
       calls.push(deps);
-      if (deps.includes("agents") && deps.includes("tools")) {
+      if (deps.includes("agents")) {
         const handlers = {};
         cb({
           agents: { list: () => [{ ctx: { tools: { register: (d) => { singleRegistered.push(d); return () => disposers.push(d.name); } } } }] },
@@ -294,6 +294,9 @@ test("DSH: 真实 Cordis 协议 ctx.inject([agents, tools]) + ({ agent }) 解构
           assert.equal(ret, undefined, "agent/created 监听器必须返回 undefined，避免短路截断下游插件");
         }
       }
+      if (deps.includes("tools") && !deps.includes("agents")) {
+        cb({ tools: { register: (d) => { singleRegistered.push(d); return () => disposers.push(d.name); } } });
+      }
       if (deps.includes("systemPrompt")) {
         cb({ on: (e, f) => { (spHandlers[e] ||= []).push(f); } });
       }
@@ -302,8 +305,9 @@ test("DSH: 真实 Cordis 协议 ctx.inject([agents, tools]) + ({ agent }) 解构
   let rt = null;
   try {
     rt = mod.apply(ctx, { dataDir, autoOpenBrowser: false });
-    assert.ok(calls.some((d) => d.includes("agents")), "应通过 ctx.inject 注入 agents/tools");
-    assert.equal(singleRegistered.length, 32, "已有 agent 与新建 agent 各注册 16 个工具");
+    assert.ok(calls.some((d) => d.includes("agents")), "应通过 ctx.inject 注入 agents");
+    assert.ok(calls.some((d) => d.includes("tools") && !d.includes("agents")), "应独立注入 tools 服务（不依赖 agents）");
+    assert.equal(singleRegistered.length, 48, "已有 agent、新建 agent 与 tools 服务各注册 16 个工具");
     for (const def of singleRegistered) {
       assert.ok(def.name && def.description && typeof def.execute === "function", `工具 ${def.name} 缺少 name/description/execute`);
       assert.ok(def.input && def.parameters, `工具 ${def.name} 需同时带 input 与 parameters`);
@@ -362,6 +366,161 @@ test("DSH: dsh/cordis.patch.yml 存在且包含插件声明", () => {
   assert.ok(pkg.exports?.["./cordis.patch.yml"]);
   assert.ok(Array.isArray(pkg.keywords) && pkg.keywords.includes("dsh-plugin"));
   assert.ok(pkg.peerDependencies?.["@deepseek-ai/cordis"]);
+  // v2.8.5：四处版本号统一
+  const plugin = JSON.parse(fs.readFileSync(path.resolve("plugin.json"), "utf8"));
+  assert.equal(pkg.version, "2.8.5");
+  assert.equal(plugin.version, "2.8.5");
+});
+
+test("DSH v2.8.5: 宿主仅有 tools 服务（无 agents）时 ctx.inject([tools]) 可注册全部 16 个工具且不重复", async () => {
+  const mod = await import("../dsh/index.js");
+  const dataDir = tmpDir("dsh-tools-only-");
+  const injectCalls = [];
+  const registered = [];
+  const toolsService = { register: (def) => { registered.push(def); return () => {}; } };
+  // 真实 DSH 宿主：只提供 tools 服务，inject(["agents"]) 回调永不触发
+  const ctx = {
+    effect: () => {},
+    inject: (deps, cb) => {
+      injectCalls.push(deps);
+      if (deps.length === 1 && deps[0] === "tools") cb({ tools: toolsService });
+    },
+  };
+  let rt = null;
+  try {
+    rt = mod.apply(ctx, { dataDir, autoOpenBrowser: false });
+    assert.ok(injectCalls.some((d) => d.length === 1 && d[0] === "tools"), "必须单独注入 tools 服务");
+    assert.equal(registered.length, 16, "仅 tools 服务也应注册全部 16 个工具");
+    const names = new Set(registered.map((d) => d.name));
+    assert.equal(names.size, 16);
+    for (const n of TOOL_NAMES) assert.ok(names.has(n), `缺少工具 ${n}`);
+    // 纯 Node 环境下 loadHostDefineTool 应优雅返回 null，不抛错
+    assert.equal(await mod.loadHostDefineTool(), null);
+  } finally {
+    rt?.dispose?.();
+    rm(dataDir);
+  }
+
+  // 去重：同一 apply 内 tools 服务注入与 agents.list() 指向同一 tools 实例时，只注册一次
+  const shared = { register: (def) => { registered.push(def); return () => {}; } };
+  const dupCtx = {
+    effect: () => {},
+    inject: (deps, cb) => {
+      if (deps.length === 1 && deps[0] === "tools") cb({ tools: shared });
+      if (deps.length === 1 && deps[0] === "agents") cb({ agents: { list: () => [{ ctx: { tools: shared } }] } });
+    },
+  };
+  const rt2 = mod.apply(dupCtx, { dataDir: tmpDir("dsh-dup-"), autoOpenBrowser: false });
+  try {
+    assert.equal(registered.length, 32, "同一 tools 实例不应被重复注册（WeakSet 去重）");
+  } finally {
+    rt2.dispose();
+    rm(rt2.dataDir);
+  }
+});
+
+test("DSH v2.8.5: jsonSchemaToDshParams 把 JSON Schema 展开为 DSH defineTool 平铺格式", async () => {
+  const mod = await import("../dsh/index.js");
+  const { jsonSchemaToDshParams, withCompatSchema } = mod;
+  const schema = {
+    type: "object",
+    properties: {
+      query: { type: "string", description: "检索词" },
+      limit: { type: "number", description: "条数", default: 5 },
+      layer: { type: "string", enum: ["anchor", "knowledge"] },
+      tags: { type: "array", items: { type: "string" } },
+    },
+    required: ["query"],
+  };
+  const out = jsonSchemaToDshParams(schema);
+  assert.deepEqual(Object.keys(out).sort(), ["layer", "limit", "query", "tags"], "属性应平铺到顶层");
+  assert.equal(out.type, undefined, "不应保留外层 type: object");
+  assert.equal(out.properties, undefined, "不应保留 properties 包装");
+  assert.equal(out.required, undefined, "不应保留外层 required 数组");
+  assert.equal(out.query.required, true, "required 字段应标为 required: true");
+  assert.equal(out.query.type, "string");
+  assert.equal(out.query.description, "检索词");
+  assert.equal(out.limit.required, undefined);
+  assert.equal(out.limit.default, 5);
+  assert.deepEqual(out.layer.enum, ["anchor", "knowledge"]);
+  assert.deepEqual(out.tags.items, { type: "string" });
+  // 原 schema 不被修改
+  assert.equal(schema.properties.query.required, undefined);
+  // 已平铺 / 空对象 / 非对象 安全透传
+  const flat = { a: { type: "string" } };
+  assert.equal(jsonSchemaToDshParams(flat), flat);
+  assert.deepEqual(jsonSchemaToDshParams({ type: "object", properties: {} }), {});
+  assert.deepEqual(jsonSchemaToDshParams(null), {});
+  assert.equal(jsonSchemaToDshParams("x"), "x");
+  // withCompatSchema 传给 defineTool 的 parameters 必须是平铺格式，且保留 output.schema/render 与 execute
+  const captured = [];
+  const def = { name: "cg_x", description: "d", inputSchema: schema, execute: async () => ({ ok: 1 }) };
+  const wrapped = withCompatSchema(def, (d) => { captured.push(d); return d; });
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0].parameters, wrapped.parameters);
+  assert.equal(captured[0].parameters.query.required, true);
+  assert.equal(captured[0].parameters.properties, undefined);
+  assert.equal(captured[0].output.schema.type, "object");
+  assert.equal(typeof captured[0].output.render, "function");
+  assert.deepEqual(await captured[0].execute({}), { text: JSON.stringify({ ok: 1 }, null, 2) });
+  // 无 defineTool（纯 Node）时回退为原始 def + input/parameters
+  const raw = withCompatSchema(def, null);
+  assert.equal(raw.name, "cg_x");
+  assert.equal(raw.input, schema);
+});
+
+test("DSH v2.8.5: autoRecallHook 在真实 nodes 表（lifecycle_state = 'active'）下稳定附带高重要度 anchor/structural 节点", async () => {
+  const dataDir = tmpDir("dsh-anchor-");
+  const rt = createDshLanxiRuntime({ dataDir, autoOpenBrowser: false });
+  try {
+    const cols = rt.engine.db.prepare("PRAGMA table_info(nodes)").all().map((c) => c.name);
+    assert.ok(cols.includes("lifecycle_state"), "真实 nodes 表应含 lifecycle_state 列");
+    assert.ok(!cols.includes("archived"), "真实 nodes 表不应含 archived 列（旧 SQL 会静默报错）");
+
+    await rt.callTool("cg_write", { content: "项目核心约定：所有提交必须先跑 npm test。", layer: "anchor", importance: 0.95, tags: ["anchor"] });
+    await rt.callTool("cg_write", { content: "团队结构约定：模块分层遵循 engine / adapter / ui。", layer: "structural", importance: 0.9, tags: ["struct"] });
+    // 低重要度 anchor 不应被固定附带
+    await rt.callTool("cg_write", { content: "低重要度随想。", layer: "anchor", importance: 0.3, tags: ["low"] });
+    const high = rt.engine.db.prepare(
+      "SELECT id, layer FROM nodes WHERE lifecycle_state = 'active' AND layer IN ('anchor','structural') AND importance >= 0.75"
+    ).all();
+    assert.equal(high.length, 2, "前置：应有 2 个高重要度 anchor/structural 节点");
+
+    // 与记忆完全无关的用户文本，仅靠固定锚点也应附加参考段落
+    const p1 = { assembly: { sections: [] }, message: { content: "今天天气不错啊 zzqqxx" } };
+    const out1 = await rt.autoRecallHook(p1);
+    const sec1 = out1.assembly.sections.find((s) => s.id === "lanxi-memory-dsh-recall");
+    assert.ok(sec1, "即使话题无关也应附带核心锚点段落");
+    assert.match(sec1.text, /所有提交必须先跑 npm test/);
+    assert.match(sec1.text, /模块分层遵循/);
+    assert.ok(!sec1.text.includes("低重要度随想"), "低重要度节点不应被固定附带");
+    assert.match(sec1.text, /\[anchor\]/);
+    assert.match(sec1.text, /\[structural\]/);
+
+    // 无用户文本也应附带
+    const p2 = { assembly: { sections: [] } };
+    const out2 = await rt.autoRecallHook(p2);
+    assert.ok(out2.assembly.sections.some((s) => s.id === "lanxi-memory-dsh-recall"), "无用户文本也应附带核心锚点");
+
+    // 重复触发不重复追加
+    await rt.autoRecallHook(p1);
+    assert.equal(p1.assembly.sections.filter((s) => s.id === "lanxi-memory-dsh-recall").length, 1);
+
+    // 无高重要度节点的全新目录：不应凭空产出段落
+    const emptyDir = tmpDir("dsh-anchor-empty-");
+    const rt2 = createDshLanxiRuntime({ dataDir: emptyDir, autoOpenBrowser: false });
+    try {
+      const p3 = { assembly: { sections: [] } };
+      assert.equal(await rt2.autoRecallHook(p3), p3);
+      assert.equal(p3.assembly.sections.length, 0);
+    } finally {
+      rt2.dispose();
+      rm(emptyDir);
+    }
+  } finally {
+    await rt.dispose();
+    rm(dataDir);
+  }
 });
 
 test("DSH: open_lanxi_memory_ui 返回 { ok, url, port, dataDir, opened } 并复用实例", async () => {
@@ -579,7 +738,7 @@ test("DSH ui-state 路由: 经 ctx.webServer.register 真实注册并可分发",
   } finally { rm(dir); }
 });
 
-test("DSH client.js 语法与沙箱运行时执行检查 + package.json client 声明 + 版本统一 2.8.4", async () => {
+test("DSH client.js 语法与沙箱运行时执行检查 + package.json client 声明 + 版本统一 2.8.5", async () => {
   const vm = await import("node:vm");
   const root = path.resolve(import.meta.dirname, "..");
   const client = fs.readFileSync(path.join(root, "dsh", "client.js"), "utf8");
@@ -635,13 +794,13 @@ test("DSH client.js 语法与沙箱运行时执行检查 + package.json client �
   if (typeof dispose === "function") dispose();
 
   const dshPkg = JSON.parse(fs.readFileSync(path.join(root, "dsh", "package.json"), "utf8"));
-  assert.equal(dshPkg.version, "2.8.4");
+  assert.equal(dshPkg.version, "2.8.5");
   assert.equal(dshPkg.exports["./client"], "./client.js");
   assert.deepEqual(dshPkg.dsh.client, { platform: "web", immediately: true });
   const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(rootPkg.version, "2.8.4");
+  assert.equal(rootPkg.version, "2.8.5");
   const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"));
-  assert.equal(plugin.version, "2.8.4");
+  assert.equal(plugin.version, "2.8.5");
 });
 
 test("DSH auto-ingest: extractContentText / redactSecrets 纯函数", () => {
