@@ -1,6 +1,6 @@
 {
   "name": "antigravity-lanxi-memory",
-  "version": "2.7.0",
+  "version": "2.7.1",
   "description": "Local-first cognitive graph memory plugin for Antigravity with 5-layer Markdown vault, CJK FTS5 + 4-way RRF, bitemporal conflict evolution, transactional rollback journal, and Starfield 2.0 visual governance workbench.",
   "type": "module",
   "license": "MIT",

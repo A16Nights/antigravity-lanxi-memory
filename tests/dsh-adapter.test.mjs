@@ -544,10 +544,29 @@ test("DSH ui-state 路由: 经 ctx.webServer.register 真实注册并可分发",
 
     // 无 webServer 且无 inject → 返回 false 且不抛错
     assert.equal(registerUiStateRoutes({ logger: { warn() {} } }, rt), false);
+
+    // 真实 Cordis 严格 getter 回归：直接读取 ctx.webServer 会抛 without inject，必须先走 ctx.inject(["webServer"])
+    const strictRoutes = [];
+    const strictCtx = {
+      inject(deps, cb) {
+        if (deps.includes("webServer")) {
+          cb({ webServer: { register: (def) => { strictRoutes.push(def); return () => {}; } } });
+        }
+        return () => {};
+      },
+      effect: () => {},
+      logger: { warn() {} },
+    };
+    Object.defineProperty(strictCtx, "webServer", {
+      get() { throw new Error('cannot get property "webServer" without inject'); },
+    });
+    assert.equal(registerUiStateRoutes(strictCtx, rt), true);
+    assert.equal(strictRoutes.length, 1);
+    assert.equal(strictRoutes[0].path, "/api/lanxi-memory/ui-state");
   } finally { rm(dir); }
 });
 
-test("DSH client.js 语法检查 + package.json client 声明 + 版本统一 2.7.0", () => {
+test("DSH client.js 语法检查 + package.json client 声明 + 版本统一 2.7.1", () => {
   const root = path.resolve(import.meta.dirname, "..");
   const client = fs.readFileSync(path.join(root, "dsh", "client.js"), "utf8");
   assert.match(client, /window\.__ModuleLoader__\.load\(/);
@@ -562,11 +581,11 @@ test("DSH client.js 语法检查 + package.json client 声明 + 版本统一 2.7
   assert.equal(check.status, 0, `client.js 语法错误: ${check.stderr}`);
 
   const dshPkg = JSON.parse(fs.readFileSync(path.join(root, "dsh", "package.json"), "utf8"));
-  assert.equal(dshPkg.version, "2.7.0");
+  assert.equal(dshPkg.version, "2.7.1");
   assert.equal(dshPkg.exports["./client"], "./client.js");
   assert.deepEqual(dshPkg.dsh.client, { platform: "web", immediately: true });
   const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(rootPkg.version, "2.7.0");
+  assert.equal(rootPkg.version, "2.7.1");
   const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"));
-  assert.equal(plugin.version, "2.7.0");
+  assert.equal(plugin.version, "2.7.1");
 });
