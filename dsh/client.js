@@ -74,11 +74,14 @@ window.__ModuleLoader__.load({
     }
 
     // ── 独立星空 2.0 主页面 ───────────────────────────────────────────────
-    function StarfieldPage({ prefs, onToggleSidebar }) {
+    function StarfieldPage({ getPrefs, subscribePrefs, onToggleSidebar }) {
+      const [prefs, setPrefs] = useState(getPrefs);
       const [state, setState] = useState(null);
       const [error, setError] = useState(null);
       const [loading, setLoading] = useState(true);
       const [reloadKey, setReloadKey] = useState(0);
+
+      useEffect(() => subscribePrefs(setPrefs), [subscribePrefs]);
 
       useEffect(() => {
         let alive = true;
@@ -125,10 +128,12 @@ window.__ModuleLoader__.load({
     }
 
     // ── 插件配置页 ────────────────────────────────────────────────────────
-    function ConfigPage({ prefs, onChange, dataDir }) {
+    function ConfigPage({ getPrefs, subscribePrefs, onChange, getDataDir }) {
+      const [prefs, setPrefs] = useState(getPrefs);
+      const [dataDir, setDataDir] = useState(getDataDir);
       const [openErr, setOpenErr] = useState(null);
-      const [, force] = useState(0);
-      const toggle = (field) => { onChange({ [field]: !prefs[field] }); force((n) => n + 1); };
+      useEffect(() => subscribePrefs((p, dir) => { setPrefs(p); if (dir) setDataDir(dir); }), [subscribePrefs]);
+      const toggle = (field) => { onChange({ [field]: !prefs[field] }); };
       const openStarfield = useCallback(() => {
         setOpenErr(null);
         fetchState(true)
@@ -164,11 +169,20 @@ window.__ModuleLoader__.load({
       injectStyle();
       const prefsRef = { current: { showInSidebar: true, showInRightSidebar: true, showTopLeft: true } };
       const dataDirRef = { current: null };
+      const listeners = new Set();
+      const getPrefs = () => ({ ...prefsRef.current });
+      const getDataDir = () => dataDirRef.current;
+      const subscribePrefs = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+      const notifyPrefs = () => {
+        const snap = getPrefs();
+        for (const fn of listeners) { try { fn(snap, dataDirRef.current); } catch {} }
+      };
       let rightTabsSvc = null;
 
       // 0 延迟乐观刷新：先更新本地状态并即时注册/移除，再静默 POST 持久化
       const applyPrefs = (next) => {
         prefsRef.current = { ...prefsRef.current, ...next };
+        notifyPrefs();
         syncSidebar();
         syncRightSidebar();
         postState(next).catch(() => {});
@@ -186,7 +200,7 @@ window.__ModuleLoader__.load({
       };
 
       const renderStarfield = () =>
-        h(StarfieldPage, { prefs: prefsRef.current, onToggleSidebar: () => applyPrefs({ showInSidebar: !prefsRef.current.showInSidebar }) });
+        h(StarfieldPage, { getPrefs, subscribePrefs, onToggleSidebar: () => applyPrefs({ showInSidebar: !prefsRef.current.showInSidebar }) });
 
       let rightTabDisposer = null;
       let rightPaneDisposer = null;
@@ -245,7 +259,7 @@ window.__ModuleLoader__.load({
 
       ctx.slots.inject("plugins.bundle.config", () =>
         ctx.slots.register({ name: "plugins.bundle.config", key: "dsh-lanxi-memory" }, () =>
-          h(ConfigPage, { prefs: prefsRef.current, onChange: applyPrefs, dataDir: dataDirRef.current })));
+          h(ConfigPage, { getPrefs, subscribePrefs, onChange: applyPrefs, getDataDir })));
 
       // 先按默认配置立即挂载左右侧栏入口（0 延迟可见），再异步拉取持久化偏好同步
       syncSidebar();
@@ -258,6 +272,7 @@ window.__ModuleLoader__.load({
             showInRightSidebar: s.showInRightSidebar !== false,
           };
           dataDirRef.current = s.dataDir || null;
+          notifyPrefs();
           syncSidebar();
           syncRightSidebar();
         })
