@@ -5,7 +5,7 @@ import { createLanxiToolDefs } from "./tools.js";
 import { createStarfieldLauncher, defaultDshDataDir } from "./ui-launcher.js";
 
 export const name = "dsh-lanxi-memory";
-export const version = "2.6.0";
+export const version = "2.6.1";
 
 export function resolveDshDataDir(config = {}) {
   const dir = config.dataDir || process.env.LANXI_DSH_DATA_DIR || defaultDshDataDir();
@@ -159,12 +159,45 @@ export function createDshLanxiRuntime(config = {}) {
 function tryRegisterTools(agent, runtime) {
   try {
     const tools = agent?.ctx?.tools || agent?.tools;
-    if (tools && typeof tools.register === "function") {
-      tools.register(runtime.tools);
-      return true;
+    if (!tools || typeof tools.register !== "function") return false;
+    // DSH 真实 API 为 register(singleDef) 逐个注册；兼容仅接收数组的 mock/旧实现
+    const defs = runtime.tools.map(withCompatSchema);
+    let okCount = 0;
+    const disposers = [];
+    const registerOne = (def) => {
+      const r = tools.register(def);
+      if (typeof r === "function") disposers.push(r);
+      okCount++;
+    };
+    try {
+      // 先尝试逐个注册（真实 DSH 协议）
+      registerOne(defs[0]);
+      for (let i = 1; i < defs.length; i++) registerOne(defs[i]);
+    } catch (e) {
+      if (okCount === 0) {
+        // 首个即失败：回退为整表数组注册（简化 mock / 旧实现）
+        const r = tools.register(defs);
+        if (typeof r === "function") disposers.push(r);
+        okCount = defs.length;
+      }
     }
+    if (disposers.length > 0) runtime._toolDisposers = (runtime._toolDisposers || []).concat(disposers);
+    return okCount > 0;
   } catch {}
   return false;
+}
+
+function withCompatSchema(def) {
+  if (!def || typeof def !== "object") return def;
+  const schema = def.input || def.inputSchema || def.parameters;
+  return { ...def, input: schema, parameters: schema };
+}
+
+/** 规范化 agent/created 事件 payload：兼容 ({ agent }) 解构与直接 agent 两种形式。 */
+function normalizeAgent(payload) {
+  if (!payload) return payload;
+  if (payload.agent && typeof payload.agent === "object") return payload.agent;
+  return payload;
 }
 
 /** Cordis / DSH 插件入口。 */
@@ -177,22 +210,69 @@ export function apply(ctx, config = {}) {
     ctx.effect(() => () => { try { runtime.dispose(); } catch {} });
   }
 
-  // 工具注册：优先在 agent/created 时向 agent.ctx.tools 注册；若 ctx 自身已有 tools 则直接注册
-  try {
-    if (!tryRegisterTools({ ctx }, runtime) && typeof ctx.on === "function") {
-      ctx.on("agent/created", (agent) => tryRegisterTools(agent, runtime));
-      ctx.on("agent-created", (agent) => tryRegisterTools(agent, runtime));
+  const onAgentCreated = (payload) => {
+    const agent = normalizeAgent(payload);
+    const tools = agent?.ctx?.tools || agent?.tools;
+    if (tools && typeof tools.register === "function") {
+      tryRegisterTools(agent, runtime);
     }
-  } catch (e) {
-    logger.warn?.("[dsh-lanxi-memory] 工具注册失败（已忽略）:", e?.message || e);
+    return agent;
+  };
+
+  // 工具注册：新版 DSH 真实 Cordis 运行时需通过 ctx.inject 拿到 agents / tools 服务
+  if (typeof ctx?.inject === "function") {
+    try {
+      ctx.inject(["agents", "tools"], (subCtx) => {
+        try {
+          const list = subCtx?.agents?.list?.();
+          if (Array.isArray(list)) for (const agent of list) tryRegisterTools(agent, runtime);
+        } catch {}
+        try {
+          if (typeof subCtx?.on === "function") subCtx.on("agent/created", onAgentCreated);
+        } catch {}
+        try {
+          if (typeof subCtx?.on === "function") subCtx.on("agent-created", onAgentCreated);
+        } catch {}
+        try {
+          if (subCtx?.tools && typeof subCtx.tools.register === "function") {
+            tryRegisterTools({ ctx: subCtx }, runtime);
+          }
+        } catch {}
+      });
+    } catch (e) {
+      logger.warn?.("[dsh-lanxi-memory] inject([agents, tools]) 失败（已忽略）:", e?.message || e);
+    }
+  } else {
+    // 旧版/简化 ctx：若 ctx 自身已有 tools 则直接注册，否则监听 agent/created
+    try {
+      if (!tryRegisterTools({ ctx }, runtime) && typeof ctx.on === "function") {
+        ctx.on("agent/created", onAgentCreated);
+        ctx.on("agent-created", onAgentCreated);
+      }
+    } catch (e) {
+      logger.warn?.("[dsh-lanxi-memory] 工具注册失败（已忽略）:", e?.message || e);
+    }
   }
 
-  // 每轮自动静默召回：监听常见提示词组装/会话钩子，fail-open
-  if (runtime.config.autoRecall && typeof ctx.on === "function") {
-    for (const evt of ["prompt/assemble", "prompt-assemble", "chat/before", "message/before", "session/message"]) {
+  // 每轮自动静默召回：监听 system-prompt/assemble 及常见提示词组装/会话钩子，fail-open
+  const RECALL_EVENTS = ["system-prompt/assemble", "prompt/assemble", "prompt-assemble", "chat/before", "message/before", "session/message"];
+  const bindRecallHooks = (target) => {
+    if (!target || typeof target.on !== "function") return;
+    for (const evt of RECALL_EVENTS) {
       try {
-        ctx.on(evt, (payload) => runtime.autoRecallHook(payload));
+        target.on(evt, (payload) => runtime.autoRecallHook(payload));
       } catch {}
+    }
+  };
+  if (runtime.config.autoRecall) {
+    if (typeof ctx?.inject === "function") {
+      try {
+        ctx.inject(["systemPrompt"], (spCtx) => bindRecallHooks(spCtx));
+      } catch {}
+      // 同时在根 ctx 上绑定，兼容不经 systemPrompt 服务派发的事件
+      bindRecallHooks(ctx);
+    } else {
+      bindRecallHooks(ctx);
     }
   }
 

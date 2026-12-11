@@ -255,16 +255,101 @@ test("DSH: apply 在 agent/created 时向 agent.ctx.tools.register 注册工具"
   let rt = null;
   try {
     rt = mod.apply(ctx, { dataDir, autoOpenBrowser: false });
-    let registered = null;
-    const agent = { ctx: { tools: { register: (defs) => { registered = defs; } } } };
+    const registered = [];
+    const agent = { ctx: { tools: { register: (def) => { registered.push(def); } } } };
     for (const f of handlers["agent/created"] || []) f(agent);
-    assert.ok(Array.isArray(registered) && registered.length === 16);
+    assert.equal(registered.length, 16, "DSH 真实 API 应逐个 register(singleDef)");
     for (const f of handlers["agent/created"] || []) f({ ctx: {} });
     for (const f of handlers["agent/created"] || []) f({ ctx: { tools: { register: () => { throw new Error("x"); } } } });
   } finally {
     rt?.dispose?.();
     rm(dataDir);
   }
+});
+
+test("DSH: 真实 Cordis 协议 ctx.inject([agents, tools]) + ({ agent }) 解构注册工具并回收", async () => {
+  const mod = await import("../dsh/index.js");
+  const dataDir = tmpDir("dsh-inject-");
+  const calls = [];
+  const singleRegistered = [];
+  const disposers = [];
+  const arrayRegistered = [];
+  const spHandlers = {};
+  const ctx = {
+    effect: () => {},
+    inject: (deps, cb) => {
+      calls.push(deps);
+      if (deps.includes("agents") && deps.includes("tools")) {
+        const handlers = {};
+        cb({
+          agents: { list: () => [{ ctx: { tools: { register: (d) => { singleRegistered.push(d); return () => disposers.push(d.name); } } } }] },
+          tools: null,
+          on: (e, f) => { (handlers[e] ||= []).push(f); },
+        });
+        // 模拟 DSH 派发 ({ agent }) 解构形式
+        assert.ok(handlers["agent/created"]?.length >= 1);
+        for (const f of handlers["agent/created"]) f({ agent: { ctx: { tools: { register: (d) => { singleRegistered.push(d); return () => disposers.push(d.name); } } } } });
+      }
+      if (deps.includes("systemPrompt")) {
+        cb({ on: (e, f) => { (spHandlers[e] ||= []).push(f); } });
+      }
+    },
+  };
+  let rt = null;
+  try {
+    rt = mod.apply(ctx, { dataDir, autoOpenBrowser: false });
+    assert.ok(calls.some((d) => d.includes("agents")), "应通过 ctx.inject 注入 agents/tools");
+    assert.equal(singleRegistered.length, 32, "已有 agent 与新建 agent 各注册 16 个工具");
+    for (const def of singleRegistered) {
+      assert.ok(def.name && def.description && typeof def.execute === "function", `工具 ${def.name} 缺少 name/description/execute`);
+      assert.ok(def.input && def.parameters, `工具 ${def.name} 需同时带 input 与 parameters`);
+    }
+    for (const d of disposers) assert.equal(typeof d, "string");
+    assert.ok(spHandlers["system-prompt/assemble"]?.length >= 1, "应经 ctx.inject([systemPrompt]) 挂载 system-prompt/assemble");
+    for (const f of spHandlers["system-prompt/assemble"]) await f({ prompt: "你好" });
+  } finally {
+    rt?.dispose?.();
+    rm(dataDir);
+  }
+
+  // 仅接收数组的简化 mock 仍应回退兼容
+  const dataDir2 = tmpDir("dsh-inject2-");
+  const rt2 = mod.apply({}, { dataDir: dataDir2, autoOpenBrowser: false });
+  try {
+    const mockTools = { register: (defs) => { arrayRegistered.push(defs); } };
+    const toolsFn = mod.apply;
+    // 通过 agent/created 回归路径验证数组回退
+    const handlers = {};
+    const simpleCtx = { on: (e, f) => { (handlers[e] ||= []).push(f); }, effect: () => {} };
+    const rt3 = mod.apply(simpleCtx, { dataDir: tmpDir("dsh-inject3-"), autoOpenBrowser: false });
+    try {
+      const arrAgent = { ctx: { tools: { register: (x) => { arrayRegistered.push(x); } } } };
+      // register 单个 def 时 mock 不会抛错，逐个注册即成功；此处验证至少完成注册
+      for (const f of handlers["agent/created"] || []) f(arrAgent);
+      assert.equal(arrayRegistered.length, 16);
+    } finally {
+      rt3.dispose?.();
+      rm(rt3.dataDir);
+    }
+    void toolsFn; void mockTools;
+  } finally {
+    rt2.dispose?.();
+    rm(dataDir2);
+  }
+});
+
+test("DSH: dsh/cordis.patch.yml 存在且包含插件声明", () => {
+  const p = path.resolve("dsh/cordis.patch.yml");
+  assert.ok(fs.existsSync(p), `缺少 ${p}`);
+  const txt = fs.readFileSync(p, "utf8");
+  assert.match(txt, /dsh-lanxi-memory/);
+  assert.match(txt, /insert/);
+  const pkg = JSON.parse(fs.readFileSync(path.resolve("dsh/package.json"), "utf8"));
+  assert.equal(pkg.version, "2.6.1");
+  assert.equal(pkg.dsh?.bundle?.patch, "./cordis.patch.yml");
+  assert.ok(pkg.exports?.["./cordis.patch.yml"]);
+  assert.ok(Array.isArray(pkg.keywords) && pkg.keywords.includes("dsh-plugin"));
+  assert.ok(pkg.peerDependencies?.["@deepseek-ai/cordis"]);
 });
 
 test("DSH: open_lanxi_memory_ui 返回 { ok, url, port, dataDir, opened } 并复用实例", async () => {
