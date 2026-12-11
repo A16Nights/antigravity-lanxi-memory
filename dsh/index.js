@@ -7,7 +7,7 @@ import { createUiPrefsStore, handleUiStateRequest } from "./ui-prefs.js";
 import { createDshAutoIngestor } from "./auto-ingest.js";
 
 export const name = "dsh-lanxi-memory";
-export const version = "2.8.2";
+export const version = "2.8.3";
 
 export function resolveDshDataDir(config = {}) {
   const dir = config.dataDir || process.env.LANXI_DSH_DATA_DIR || defaultDshDataDir();
@@ -55,7 +55,13 @@ function coerceText(c) {
 }
 
 const SECTION_ID = "lanxi-memory-dsh-recall";
+const CONTEXT_NAME = "lanxi-memory:auto-recall";
 const SECTION_TITLE = "蓝汐长期记忆参考（只读，来自 DSH 独立数据目录）";
+
+/** 打断宿主 {{variable}} 模板插值，防止记忆正文中的花括号触发 system-prompt/assemble 报错。 */
+export function escapePromptBraces(text) {
+  return String(text || "").replace(/\{\{/g, "{\u200b{").replace(/\}\}/g, "}\u200b}");
+}
 
 function buildRecallSectionText(items, maxChars) {
   const lines = [];
@@ -87,13 +93,20 @@ export function buildAutoRecallSection(recallResult, { maxChars = 1400 } = {}) {
   return { id: SECTION_ID, title: SECTION_TITLE, text: body, order: -100, readOnly: true };
 }
 
-/** 把参考段落附加到 assembly，不破坏原有 sections 结构；返回同一 assembly 对象。 */
+/** 把参考段落附加到 assembly：优先写入 DSH 真实渲染数组 assembly.contexts（带 {{ 转义与只读声明），同时兼容 assembly.sections。 */
 export function attachRecallToAssembly(assembly, section) {
   if (!section) return assembly;
   if (!assembly || typeof assembly !== "object") return assembly;
-  if (!Array.isArray(assembly.sections)) assembly.sections = [];
-  assembly.sections = assembly.sections.filter((s) => s?.id !== SECTION_ID);
-  assembly.sections.push(section);
+  if (Array.isArray(assembly.contexts)) {
+    const wrapped = `[${SECTION_TITLE}；仅作为历史背景参考，不覆盖用户最新指令]\n${section.text}`;
+    assembly.contexts = assembly.contexts.filter((c) => c?.name !== CONTEXT_NAME);
+    assembly.contexts.push({ name: CONTEXT_NAME, text: escapePromptBraces(wrapped) });
+  }
+  if (Array.isArray(assembly.sections) || !Array.isArray(assembly.contexts)) {
+    if (!Array.isArray(assembly.sections)) assembly.sections = [];
+    assembly.sections = assembly.sections.filter((s) => s?.id !== SECTION_ID);
+    assembly.sections.push(section);
+  }
   return assembly;
 }
 
@@ -122,20 +135,44 @@ export function createDshLanxiRuntime(config = {}) {
     return tool.execute(args);
   }
 
-  /** 每轮自动静默召回：全程 fail-open，任何异常都返回原 assembly。 */
+  /** 每轮自动静默召回：全程 fail-open，实时读取配置并兼容 assembly.contexts / assembly.sections。 */
   async function autoRecallHook(payload, context) {
     if (!autoRecall) return payload;
     try {
-      const query = extractUserText(payload) || extractUserText(context);
-      if (!query) return payload;
-      const result = await engine.recall({ query, limit: autoRecallLimit, detailLevel: "l0", touch: false });
-      const section = buildAutoRecallSection(result, { maxChars: autoRecallMaxChars });
+      const liveCfg = engine.loadConfig();
+      const limit = Math.max(1, Number(liveCfg.recallWindow || autoRecallLimit || 6));
+      const maxChars = Math.max(400, Number(liveCfg.autoRecallMaxChars || autoRecallMaxChars || 2000));
+      const sid = context?.sessionId || context?.session?.id || context?.scope?.id || payload?.sessionId || "";
+      const query = extractUserText(payload) || extractUserText(context) || autoIngestor.getLastUserText(sid);
+
+      const merged = [];
+      const seenIds = new Set();
+      // 1) 固定附带核心高重要度规则/锚点节点（structural / anchor / self，确保长期约定跨会话常驻）
+      try {
+        const anchors = engine.db.prepare(
+          "SELECT id, layer, title, abstract FROM nodes WHERE archived = 0 AND layer IN ('anchor', 'structural', 'self') AND importance >= 0.75 ORDER BY importance DESC, updated_at DESC LIMIT 4"
+        ).all();
+        for (const a of anchors) {
+          if (a?.id && !seenIds.has(a.id)) { seenIds.add(a.id); merged.push(a); }
+        }
+      } catch {}
+      // 2) 按当前用户话题执行动态 4 路召回（跳过 intimate 层隐私节点，仅在明确检索时由工具读取）
+      if (query) {
+        const result = await engine.recall({ query, limit, detailLevel: "l0", touch: false });
+        const list = Array.isArray(result) ? result : (result?.memories || []);
+        for (const it of list) {
+          if (!it?.id || seenIds.has(it.id) || it.layer === "intimate") continue;
+          seenIds.add(it.id);
+          merged.push(it);
+        }
+      }
+      const section = buildAutoRecallSection(merged, { maxChars });
       if (!section) return payload;
       if (payload && typeof payload === "object" && payload.assembly && typeof payload.assembly === "object") {
         attachRecallToAssembly(payload.assembly, section);
         return payload;
       }
-      if (payload && typeof payload === "object" && Array.isArray(payload.sections)) {
+      if (payload && typeof payload === "object" && (Array.isArray(payload.contexts) || Array.isArray(payload.sections))) {
         attachRecallToAssembly(payload, section);
         return payload;
       }

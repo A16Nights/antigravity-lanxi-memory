@@ -579,7 +579,7 @@ test("DSH ui-state 路由: 经 ctx.webServer.register 真实注册并可分发",
   } finally { rm(dir); }
 });
 
-test("DSH client.js 语法与沙箱运行时执行检查 + package.json client 声明 + 版本统一 2.8.2", async () => {
+test("DSH client.js 语法与沙箱运行时执行检查 + package.json client 声明 + 版本统一 2.8.3", async () => {
   const vm = await import("node:vm");
   const root = path.resolve(import.meta.dirname, "..");
   const client = fs.readFileSync(path.join(root, "dsh", "client.js"), "utf8");
@@ -635,13 +635,13 @@ test("DSH client.js 语法与沙箱运行时执行检查 + package.json client �
   if (typeof dispose === "function") dispose();
 
   const dshPkg = JSON.parse(fs.readFileSync(path.join(root, "dsh", "package.json"), "utf8"));
-  assert.equal(dshPkg.version, "2.8.2");
+  assert.equal(dshPkg.version, "2.8.3");
   assert.equal(dshPkg.exports["./client"], "./client.js");
   assert.deepEqual(dshPkg.dsh.client, { platform: "web", immediately: true });
   const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(rootPkg.version, "2.8.2");
+  assert.equal(rootPkg.version, "2.8.3");
   const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"));
-  assert.equal(plugin.version, "2.8.2");
+  assert.equal(plugin.version, "2.8.3");
 });
 
 test("DSH auto-ingest: extractContentText / redactSecrets 纯函数", () => {
@@ -747,6 +747,21 @@ test("DSH auto-ingest: session/event 监听器返回 undefined 且 autoIngest=fa
     for (const f of handlers.root) assert.equal(f(subObj, { type: "user/message", data: { source: { kind: "user" }, content: "子代理的一段很长很长的测试提示词内容" } }), undefined);
     for (const f of handlers.root) assert.equal(f(subObj, { type: "assistant/message", data: { content: "子代理回复内容" } }), undefined);
     assert.equal(rt.engine.db.prepare("SELECT COUNT(*) AS n FROM nodes WHERE session_id = 'sess-sub-1'").get().n, 0, "子代理会话不应自动入库");
+
+    // 真实 DSH assembly.contexts 注入 + {{ 防插值转义验证
+    rt.engine.writeMemory({
+      layer: "structural",
+      title: "模板花括号防爆测试",
+      content: "测试含 {{dangerous_var}} 的核心规则必须被安全转义",
+      importance: 0.9,
+      confidence: 1.0,
+    });
+    const dshAssembly = { contexts: [{ name: "existing", text: "keep" }] };
+    await rt.autoRecallHook(dshAssembly, { sessionId: "sess-real-obj-1" });
+    const injectedCtx = dshAssembly.contexts.find((c) => c.name === "lanxi-memory:auto-recall");
+    assert.ok(injectedCtx, "应注入 DSH 真实的 assembly.contexts 数组");
+    assert.ok(!injectedCtx.text.includes("{{"), "注入文本中的 {{ 必须被打断转义防模板插值报错");
+    assert.ok(injectedCtx.text.includes("模板花括号防爆测试"), "高重要度 structural 规则应常驻召回");
 
     rt.engine.saveConfig({ ...rt.engine.loadConfig(), autoIngest: false });
     assert.deepEqual(rt.autoIngestor.ingestTurn({ sessionId: "sy", userText: "另一条足够长的用户消息内容", assistantText: "回应" }), { ingested: false, reason: "disabled" });

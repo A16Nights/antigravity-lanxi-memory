@@ -89,6 +89,7 @@ const shortTitle = (text, n) => String(text || "").replace(/\s+/g, " ").slice(0,
 /** 每轮对话自动收录器：亲密内容进 intimate 层、原典内容进 self 层、其余进 episodic 层。 */
 export function createDshAutoIngestor(engine, opts = {}) {
   const pendingBySession = new Map();
+  const lastUserBySession = new Map();
   const seenEvents = new WeakSet();
   const spawnWorkers = opts.spawnWorkers !== false;
 
@@ -227,6 +228,10 @@ export function createDshAutoIngestor(engine, opts = {}) {
           pendingBySession.delete(pendingBySession.keys().next().value);
         }
         pendingBySession.set(sessionId, text);
+        if (lastUserBySession.size >= MAX_PENDING && !lastUserBySession.has(sessionId)) {
+          lastUserBySession.delete(lastUserBySession.keys().next().value);
+        }
+        lastUserBySession.set(sessionId, text);
       } else if (event.type === "assistant/message") {
         const text = extractContentText(data?.message?.content ?? data?.content);
         if (!text || !pendingBySession.has(sessionId)) return undefined;
@@ -238,5 +243,17 @@ export function createDshAutoIngestor(engine, opts = {}) {
     return undefined;
   }
 
-  return { handleSessionEvent, ingestTurn, clear: () => pendingBySession.clear() };
+  function getLastUserText(sessionId) {
+    if (sessionId && lastUserBySession.has(sessionId)) return lastUserBySession.get(sessionId);
+    let last = "";
+    for (const v of lastUserBySession.values()) last = v;
+    return last;
+  }
+
+  return {
+    handleSessionEvent,
+    ingestTurn,
+    getLastUserText,
+    clear: () => { pendingBySession.clear(); lastUserBySession.clear(); },
+  };
 }
