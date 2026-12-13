@@ -1,4 +1,4 @@
-import { checkGithubUpdate } from "../../lib/update-checker.mjs";
+import { checkGithubUpdate, applyPluginUpdate } from "../../lib/update-checker.mjs";
 import { isLeftSidebarEnabled, setLeftSidebarEnabled, listOwnedPluginsNavState, registerSidecarRuntime, refreshAntigravityMcpServers, injectSidebarToggleWidget } from "../../lib/sidebar-nav.mjs";
 import { handleAzureThemeHttp } from "../../lib/azure-theme.mjs";
 import { injectAzureUiKit } from "../../lib/azure-ui-kit.mjs";
@@ -301,8 +301,25 @@ const server = http.createServer(async (req, res) => {
       if (req.method === "GET" && pathname === "/api/check-update") {
         const force = url.searchParams.get("force") === "1";
         const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-        const info = await checkGithubUpdate({ pluginRoot, repo: "A16Nights/antigravity-lanxi-memory", force });
+        const info = await checkGithubUpdate({ pluginRoot, repo: "A16Nights/antigravity-lanxi-memory", force, selfUpdateSupported: true });
         sendJson(res, 200, info);
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/apply-update") {
+        const body = await readBody(req);
+        const result = await applyPluginUpdate({
+          pluginRoot: path.resolve(__dirname, "../.."),
+          repo: "A16Nights/antigravity-lanxi-memory",
+          force: Boolean(body?.force),
+          allowDirtyGit: false,
+          backupFiles: [engine.dbPath, engine.configPath],
+          backupBaseDir: path.join(engine.dataDir, "backups"),
+          beforeBackup() {
+            try { engine.db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch {}
+          }
+        });
+        const conflict = ["DIRTY_WORKTREE", "UPDATE_IN_PROGRESS"].includes(result.code);
+        sendJson(res, result.ok ? 200 : conflict ? 409 : 500, result);
         return;
       }
 
@@ -1222,6 +1239,10 @@ const server = http.createServer(async (req, res) => {
 
       sendJson(res, 404, { error: "API route not found" });
     } catch (err) {
+      if (req.method === "POST" && pathname === "/api/apply-update") {
+        sendJson(res, 500, { ok: false, code: "UPDATE_FAILED", error: err.message || String(err) });
+        return;
+      }
       sendJson(res, 400, { error: err.message || String(err) });
     }
     return;
