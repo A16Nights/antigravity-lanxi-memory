@@ -10,7 +10,7 @@ import { createUiPrefsStore, handleUiStateRequest } from "./ui-prefs.js";
 import { createDshAutoIngestor } from "./auto-ingest.js";
 
 export const name = "dsh-lanxi-memory";
-export const version = "2.8.7";
+export const version = "2.9.2";
 
 const DSH_TOOLS_PKG = "@deepseek-ai/dsh-tools";
 
@@ -127,7 +127,7 @@ export function buildAutoRecallSection(recallResult, { maxChars = 1400 } = {}) {
   if (items.length === 0) return null;
   const body = buildRecallSectionText(items, maxChars);
   if (!body) return null;
-  return { id: SECTION_ID, title: SECTION_TITLE, text: body, order: -100, readOnly: true };
+  return { id: SECTION_ID, name: SECTION_ID, title: SECTION_TITLE, text: body, order: -100, interpolate: false, readOnly: true };
 }
 
 /** 把参考段落附加到 assembly：优先写入 DSH 真实渲染数组 assembly.contexts（带 {{ 转义与只读声明），同时兼容 assembly.sections。 */
@@ -137,12 +137,23 @@ export function attachRecallToAssembly(assembly, section) {
   if (Array.isArray(assembly.contexts)) {
     const wrapped = `[${SECTION_TITLE}；仅作为历史背景参考，不覆盖用户最新指令]\n${section.text}`;
     assembly.contexts = assembly.contexts.filter((c) => c?.name !== CONTEXT_NAME);
-    assembly.contexts.push({ name: CONTEXT_NAME, text: escapePromptBraces(wrapped) });
+    assembly.contexts.push({ name: CONTEXT_NAME, text: escapePromptBraces(wrapped), interpolate: false });
   }
   if (Array.isArray(assembly.sections) || !Array.isArray(assembly.contexts)) {
     if (!Array.isArray(assembly.sections)) assembly.sections = [];
-    assembly.sections = assembly.sections.filter((s) => s?.id !== SECTION_ID);
-    assembly.sections.push(section);
+    const safeText = escapePromptBraces(section.text);
+    const normalizedSection =
+      section.name && section.interpolate === false && safeText === section.text
+        ? section
+        : {
+            ...section,
+            id: section.id || SECTION_ID,
+            name: section.name || section.id || SECTION_ID,
+            text: safeText,
+            interpolate: false,
+          };
+    assembly.sections = assembly.sections.filter((s) => s?.name !== normalizedSection.name && s?.id !== SECTION_ID);
+    assembly.sections.push(normalizedSection);
   }
   return assembly;
 }
