@@ -57,10 +57,11 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 </table>
 
 > [!IMPORTANT]
-> **v2.5.0 Highlights**
-> - **🗺️ Local Atlas (`资源地图`)**: Adds a dedicated Local Atlas tab in Starfield 2.0 to zero-dep discover your own code repositories and Antigravity plugins (extracting versions, redacted Git remotes, entry files, and automatic repo-vs-installed version drift alerts while excluding third-party plugins by default), plus manual registration of frequently used local folders, knowledge directories, and local service endpoints with custom add/remove categories.
-> - **Safe Confirmations & Auto-Freshness**: Inline double-confirm protection on removing scan roots, resources, and custom categories; silent fail-open refresh on `SessionStart` (10-minute throttle) and deduplicated in-place sync to a `structural` Atlas node; exposes the new `cg_atlas` MCP tool for instant cross-session navigation.
-> - **v2.4.0 Foundations Retained**: Optional private verbatim layer (`intimate`, zero hardcoded wordlists, off by default, excluded from all external AI paths), Sakura Nebula & topbar privacy shield, wide rich-text reader, and neutral recall boundary & pollution guard.
+> **v2.9.0 Highlights (Retrieval Precision & Evidence Chain Upgrade · Zero Schema Change & 100% Backward-Compatible)**
+> - **🧠 Local Query Planning & Multi-Subquery RRF**: `cg_recall` now decomposes compound multi-topic queries locally with zero LLM latency (up to 2 complementary subqueries with Jaccard deduplication) and fuses them via RRF; pure 1-hop graph-only neighbors receive gentle recency damping so unanchored high-importance neighbors never outrank direct hits.
+> - **📄 External Chunk Clustering, ±1 Neighbor Window & Cross-Source Coverage**: `external-sources` merges adjacent hits within the same document, expands `±1` neighbor chunks on active `cg_recall` (keeping `neighborWindow: 0` on `PreInvocation` for zero extra token overhead), and activates `diverse` cross-document/cross-project coverage on overview/comparison queries or explicit `coverageMode: "diverse"`.
+> - **🔍 Channel Provenance, 4-Level Evidence Assessment & 20s MCP Dedup Cache**: Adds `matchedChannels` provenance, optional `includeEvidence: true` (`NONE / WEAK / PARTIAL / SUFFICIENT` with automatic alert downgrade), and an in-process 20-second recall dedup cache that invalidates immediately on any write mutation. DSH adapter (`dsh/tools.js`) updated in lockstep.
+> - **v2.5–v2.8 Foundations Retained**: Local Atlas (`cg_atlas`), dedicated DSH dual-sidebar & KV-Safe snapshot lock, optional private verbatim layer (`intimate`), and pollution guard.
 
 <h2 id="features">
 <picture>

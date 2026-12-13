@@ -53,6 +53,8 @@ export const TOOL_DEFS = [
         includeHistorical: B("是否包含已被新记忆取代的历史节点（superseded_by 非空），默认 false"),
         asOf: N("可选双时态时间旅行时间戳（Unix 秒），仅返回该时间点有效的记忆快照"),
         detailLevel: S("渐进加载粒度：l0（仅索引摘要）、l1（结构概览+1-hop关联，默认）、l2（含完整正文）", { enum: ["l0", "l1", "l2"] }),
+        coverageMode: S("覆盖策略：默认 auto 自动判断，diverse 优先跨源覆盖，relevance 按相关性排序", { enum: ["auto", "diverse", "relevance"] }),
+        includeEvidence: B("是否返回四级证据充分度概览，默认 false"),
         debug: B("可选：返回各 RRF 检索通道名次与分值诊断信息"),
       },
     },
@@ -292,8 +294,14 @@ export async function executeLanxiTool(engine, name, args = {}) {
     case "cg_write":
       return engine.writeMemory(args);
     case "cg_recall": {
-      const memories = await engine.recallHybrid({
-        query: args.query,
+      const coverageMode = args.coverageMode || "auto";
+      const includeEvidence = Boolean(args.includeEvidence || args.debug);
+      const q = String(args.query || "").trim().replace(/\s+/g, " ");
+      const externalHits = q
+        ? engine.searchExternalKnowledge(q, { project: args.project || "", limit: 3, neighborWindow: 1, coverageMode })
+        : [];
+      const result = await engine.recallHybrid({
+        query: q,
         layers: args.layers,
         project: args.project,
         strictProject: Boolean(args.strictProject),
@@ -303,13 +311,15 @@ export async function executeLanxiTool(engine, name, args = {}) {
         asOf: typeof args.asOf === "number" ? args.asOf : null,
         touch: true,
         detailLevel: args.detailLevel || "l1",
+        coverageMode,
+        includeEvidence,
+        externalHits,
         debug: Boolean(args.debug),
       });
-      const externalHits = args.query
-        ? engine.searchExternalKnowledge(args.query, { project: args.project || "", limit: 3 })
-        : [];
-      if (externalHits.length > 0) return { memories, externalHits };
-      return memories;
+      if (externalHits.length > 0) {
+        return { ...(includeEvidence ? result : { memories: result }), externalHits };
+      }
+      return result;
     }
     case "cg_read": {
       const node = engine.readMemory(args.id);

@@ -4,10 +4,12 @@ import { createRequire } from "node:module";
 import readline from "node:readline";
 import { LanxiEngine, VALID_LAYERS } from "./lib/engine.mjs";
 import { runOrganizeSession, runKnowledgeAuditSession } from "./lib/organizer.mjs";
+import { createRecallDedupCache } from "./lib/retrieval-enhancements.mjs";
 
 const PKG_VERSION = createRequire(import.meta.url)("./package.json").version;
 
 const engine = new LanxiEngine();
+const recallDedupCache = createRecallDedupCache({ ttlMs: 20000, maxEntries: 32 });
 
 const TOOLS = [
   {
@@ -56,6 +58,8 @@ const TOOLS = [
         includeHistorical: { type: "boolean", description: "是否包含已被新记忆取代的历史节点（superseded_by 非空），默认 false" },
         asOf: { type: "number", description: "可选双时态时间旅行时间戳（Unix 秒），仅返回该时间点有效的记忆快照" },
         detailLevel: { type: "string", enum: ["l0", "l1", "l2"], description: "渐进加载粒度：l0（仅索引摘要）、l1（结构概览+1-hop关联，默认）、l2（含完整正文）" },
+        coverageMode: { type: "string", enum: ["auto", "diverse", "relevance"], description: "覆盖策略：默认 auto 自动判断，diverse 优先跨源覆盖，relevance 按相关性排序" },
+        includeEvidence: { type: "boolean", description: "是否返回四级证据充分度概览，默认 false" },
         debug: { type: "boolean", description: "可选：返回各 RRF 检索通道名次与分值诊断信息" }
       }
     }
@@ -267,14 +271,33 @@ const TOOLS = [
   }
 ];
 
+const writeTools = new Set([
+  "cg_write", "cg_update", "cg_forget", "cg_link", "cg_reflect", "cg_import_vault", "cg_resolve_conflict",
+]);
+
 async function dispatchTool(name, args = {}) {
+  const mutates = writeTools.has(name)
+    || (name === "cg_goal" && (args.op === "upsert" || args.title || args.content))
+    || (name === "cg_maintain" && !["queue", "briefing"].includes(args.op || "queue") && args.dryRun !== true)
+    || (name === "cg_rollback" && String(args.action || (args.batchId ? "rollback" : "list")).trim() === "rollback");
+  try {
+    return await executeTool(name, args);
+  } finally {
+    if (mutates) recallDedupCache.invalidate();
+  }
+}
+
+async function executeTool(name, args) {
   engine.config = engine.loadConfig();
   switch (name) {
     case "cg_write":
       return engine.writeMemory(args);
     case "cg_recall": {
-      const memories = await engine.recallHybrid({
-        query: args.query,
+      const coverageMode = args.coverageMode || "auto";
+      const includeEvidence = Boolean(args.includeEvidence || args.debug);
+      const options = {
+        coverageMode, includeEvidence,
+        query: String(args.query || "").trim().replace(/\s+/g, " "),
         layers: args.layers,
         project: args.project,
         strictProject: Boolean(args.strictProject),
@@ -285,14 +308,23 @@ async function dispatchTool(name, args = {}) {
         touch: true,
         detailLevel: args.detailLevel || "l1",
         debug: Boolean(args.debug),
-      });
-      const externalHits = args.query
-        ? engine.searchExternalKnowledge(args.query, { project: args.project || "", limit: 3 })
-        : [];
-      if (externalHits.length > 0) {
-        return { memories, externalHits };
+      };
+      const key = JSON.stringify({ mutationVersion: recallDedupCache.getVersion(), ...options });
+      if (!args.debug) {
+        const cached = recallDedupCache.get(key);
+        if (cached !== undefined) return structuredClone(cached);
       }
-      return memories;
+      const externalHits = options.query
+        ? engine.searchExternalKnowledge(options.query, {
+            project: args.project || "", limit: 3, neighborWindow: 1, coverageMode,
+          })
+        : [];
+      const result = await engine.recallHybrid({ ...options, externalHits });
+      const response = externalHits.length
+        ? { ...(includeEvidence ? result : { memories: result }), externalHits }
+        : result;
+      if (!args.debug) recallDedupCache.set(key, structuredClone(response));
+      return response;
     }
     case "cg_read": {
       const node = engine.readMemory(args.id);
