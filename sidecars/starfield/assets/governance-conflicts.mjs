@@ -338,9 +338,10 @@ export function initGovernanceConflicts(bridge) {
       state.items = [];
       if (state.open) toast(`加载冲突列表失败：${state.loadError}`);
     } finally {
-      if (seq !== loadSeq) return;
-      state.loading = false;
-      if (state.open) renderList();
+      if (seq === loadSeq) {
+        state.loading = false;
+        if (state.open) renderList();
+      }
     }
   }
 

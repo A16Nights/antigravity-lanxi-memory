@@ -341,12 +341,14 @@
   function requestRemoveRoot(p) {
     state.confirmRemoveRoot = p;
     state.confirmRemoveResId = null;
+    renderResourceGrid();
     renderScanRootsCard();
   }
 
   function requestRemoveResource(id) {
     state.confirmRemoveResId = id;
     state.confirmRemoveRoot = null;
+    renderScanRootsCard();
     renderResourceGrid();
   }
 
@@ -528,25 +530,31 @@
     try {
       const isEdit = !!payload.id;
       const result = await apiFetch("/api/atlas/resource", { method: "POST", body: JSON.stringify(payload) });
-      if (result && result.entries) state.data = { config: config(), state: result };
       state.formOpen = false;
       state.editingResource = null;
-      render();
+      await refreshResources(result);
       showToast(isEdit ? "已更新资源并同步活地图" : "已保存资源并同步活地图");
     } catch (e) {
       showToast("保存失败：" + e.message);
     }
   }
 
+  async function refreshResources(result) {
+    // 资源接口通常只返回变更项，需要重新读取完整地图。
+    if (!result?.entries) return load();
+    state.data = { config: config(), state: result };
+    render();
+  }
+
   async function removeResource(id) {
-    if (!id) return;
+    if (!id || state.confirmRemoveResId !== id) return;
     state.confirmRemoveResId = null;
     try {
       const result = await apiFetch("/api/atlas/resource", { method: "POST", body: JSON.stringify({ action: "remove", id }) });
-      if (result && result.entries) state.data = { config: config(), state: result };
-      render();
+      await refreshResources(result);
       showToast("已移除该常用资源");
     } catch (e) {
+      renderResourceGrid();
       showToast("移除失败：" + e.message);
     }
   }
@@ -890,7 +898,7 @@
           </div>
           <div class="atlas-card-actions">
             ${state.confirmRemoveResId === id
-              ? `<button class="atlas-btn danger" onclick="window.LanxiAtlasView.confirmRemoveResource(${idJson})">确认移除</button>
+              ? `<button class="atlas-btn danger" onclick="window.LanxiAtlasView.removeResource(${idJson})">确认移除</button>
                  <button class="atlas-btn" onclick="window.LanxiAtlasView.cancelRemove()">取消</button>`
               : `<button class="atlas-btn" onclick="window.LanxiAtlasView.editResource(${idJson})">编辑</button>
                  <button class="atlas-btn" onclick="window.LanxiAtlasView.requestRemoveResource(${idJson})">移除</button>`}
@@ -935,11 +943,6 @@
     editResource(id) {
       toggleForm(true, id);
     },
-    toggleCategoryForm,
-    submitCategory,
-    requestRemoveCategory,
-    cancelRemoveCategory,
-    confirmRemoveCategory,
     onSearch(v) {
       state.keyword = v;
       renderGrid();

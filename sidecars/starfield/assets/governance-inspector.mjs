@@ -356,9 +356,10 @@ export function initGovernanceInspector(bridge) {
       state.error = err?.message || String(err);
       state.items = [];
     } finally {
-      if (seq !== searchSeq) return;
-      state.loading = false;
-      renderResults();
+      if (seq === searchSeq) {
+        state.loading = false;
+        renderResults();
+      }
     }
   }
 

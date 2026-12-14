@@ -2853,20 +2853,28 @@
       const chip = document.getElementById("star-chip-intimate");
       if (chip) chip.classList.toggle("is-shielded", hideIntimate);
     }
+    let savingIntimateFeature = false;
     async function toggleIntimateFeature() {
+      if (savingIntimateFeature) return;
+      savingIntimateFeature = true;
       const next = !intimateFeatureEnabled;
-      intimateFeatureEnabled = next;
-      if (overview && overview.config) overview.config.intimateFeatureEnabled = next;
-      setToggle("tog-intimate-feature", next);
-      syncIntimateFeatureUi(overview?.config || { intimateFeatureEnabled: next });
       try {
         await api("/api/settings", { method: "POST", body: JSON.stringify({ intimateFeatureEnabled: next }) });
-        toast(next ? "已启用 intimate 亲密原典分类" : "已关闭 intimate 亲密原典分类（已有本地数据安全保留）");
-        await loadStarfield();
-        if (typeof loadStream === "function") loadStream(false);
-        if (typeof refreshOverview === "function") await refreshOverview();
       } catch (e) {
         toast("保存开关失败：" + e.message);
+        return;
+      } finally {
+        savingIntimateFeature = false;
+      }
+      if (overview?.config) overview.config.intimateFeatureEnabled = next;
+      setToggle("tog-intimate-feature", next);
+      syncIntimateFeatureUi(overview?.config || { intimateFeatureEnabled: next });
+      toast(next ? "已启用 intimate 亲密原典分类" : "已关闭 intimate 亲密原典分类（已有本地数据安全保留）");
+      try {
+        await loadStarfield();
+        await loadStream(false);
+      } catch (e) {
+        toast("开关已保存，刷新视图失败：" + e.message);
       }
     }
     function renderIntimatePatterns(cfg = overview?.config || {}) {

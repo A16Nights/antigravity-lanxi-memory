@@ -347,9 +347,10 @@ export function initGovernanceJournal(bridge) {
       state.items = [];
       if (state.open) toast(`加载事务日志失败：${state.loadError}`);
     } finally {
-      if (seq !== loadSeq) return;
-      state.loading = false;
-      if (state.open) renderList();
+      if (seq === loadSeq) {
+        state.loading = false;
+        if (state.open) renderList();
+      }
     }
   }
 
