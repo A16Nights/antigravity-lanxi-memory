@@ -10,7 +10,7 @@ import { createUiPrefsStore, handleUiStateRequest } from "./ui-prefs.js";
 import { createDshAutoIngestor } from "./auto-ingest.js";
 
 export const name = "dsh-lanxi-memory";
-export const version = "2.9.2";
+export const version = "2.9.3";
 
 const DSH_TOOLS_PKG = "@deepseek-ai/dsh-tools";
 
