@@ -7,6 +7,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import {
   createDshLanxiRuntime,
+  version as dshVersion,
   extractUserText,
   buildAutoRecallSection,
   attachRecallToAssembly,
@@ -366,10 +367,10 @@ test("DSH: dsh/cordis.patch.yml 存在且包含插件声明", () => {
   assert.ok(pkg.exports?.["./cordis.patch.yml"]);
   assert.ok(Array.isArray(pkg.keywords) && pkg.keywords.includes("dsh-plugin"));
   assert.ok(pkg.peerDependencies?.["@deepseek-ai/cordis"]);
-  // v2.9.3：版本号统一
   const plugin = JSON.parse(fs.readFileSync(path.resolve("plugin.json"), "utf8"));
-  assert.equal(pkg.version, "2.9.3");
-  assert.equal(plugin.version, "2.9.3");
+  assert.match(rootPkgVer, /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/);
+  assert.equal(plugin.version, rootPkgVer, "plugin.json 版本须与根 package.json 一致");
+  assert.equal(dshVersion, rootPkgVer, "DSH 对外版本须与根 package.json 一致");
 });
 
 test("DSH v2.8.6: 宿主仅有 tools 服务（无 agents）时 ctx.inject([tools]) 可注册全部 16 个工具且不重复", async () => {
@@ -738,7 +739,7 @@ test("DSH ui-state 路由: 经 ctx.webServer.register 真实注册并可分发",
   } finally { rm(dir); }
 });
 
-test("DSH client.js 语法与沙箱运行时执行检查 + package.json client 声明 + 版本统一 2.9.3", async () => {
+test("DSH client.js 语法与沙箱运行时执行检查 + package.json client 声明和运行环境一致", async () => {
   const vm = await import("node:vm");
   const root = path.resolve(import.meta.dirname, "..");
   const client = fs.readFileSync(path.join(root, "dsh", "client.js"), "utf8");
@@ -794,13 +795,12 @@ test("DSH client.js 语法与沙箱运行时执行检查 + package.json client �
   if (typeof dispose === "function") dispose();
 
   const dshPkg = JSON.parse(fs.readFileSync(path.join(root, "dsh", "package.json"), "utf8"));
-  assert.equal(dshPkg.version, "2.9.3");
+  assert.equal(dshPkg.version, dshVersion);
   assert.equal(dshPkg.exports["./client"], "./client.js");
   assert.deepEqual(dshPkg.dsh.client, { platform: "web", immediately: true });
   const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(rootPkg.version, "2.9.3");
-  const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"));
-  assert.equal(plugin.version, "2.9.3");
+  assert.equal(dshPkg.version, rootPkg.version);
+  assert.equal(dshPkg.engines.node, rootPkg.engines.node);
 });
 
 test("DSH auto-ingest: extractContentText / redactSecrets 纯函数", () => {

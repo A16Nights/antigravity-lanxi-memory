@@ -12,7 +12,7 @@
   <a href="https://github.com/A16Nights/antigravity-lanxi-memory/stargazers"><img src="https://img.shields.io/github/stars/A16Nights/antigravity-lanxi-memory?style=flat-square&label=Stars&color=f59e0b&labelColor=1e293b" alt="Stars"></a>
   <img src="https://img.shields.io/badge/Google_Antigravity-Native_Plugin-a855f7?style=flat-square&labelColor=1e293b" alt="Antigravity">
   <img src="https://img.shields.io/badge/DeepSeek_Harness_(DSH)-Dedicated_Support-38bdf8?style=flat-square&labelColor=1e293b" alt="DSH Support">
-  <img src="https://img.shields.io/badge/Node.js-%3E%3D22.0.0-10b981?style=flat-square&labelColor=1e293b" alt="Node.js">
+  <img src="https://img.shields.io/badge/Node.js-22.16.x%2B%20%7C%2024%2B-10b981?style=flat-square&labelColor=1e293b" alt="Node.js">
   <img src="https://img.shields.io/badge/Dependencies-Zero-06b6d4?style=flat-square&labelColor=1e293b" alt="Zero Deps">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6366f1?style=flat-square&labelColor=1e293b" alt="License"></a>
 </p>
@@ -28,6 +28,11 @@
 </div>
 
 **蓝汐（Lanxi）** 是一款主要为 **Google Antigravity** 打造的纯本地长期记忆与认知图谱插件，同时也为 **DeepSeek Harness（DSH）** 提供了专门的独立适配支持（物理隔离数据目录、每轮自动收录与亲密/原典分流、独立星空 2.0 服务及左右侧栏原生入口）。它将「人类可读的五层纯 Markdown 真源文档（Vault）」与「幂律 / 指数潮汐遗忘曲线」深度融合：核心架构约定与长期目标永久锚定不衰减，日常情景随时间自然退潮、被频繁检索或强化则涨潮晋升，所有归档均保留完整原文件，**绝不静默丢弃任何记忆**。
+
+> [!TIP]
+> **发版前增强副本 · 基于 v2.9.3**
+> 原样查报错、路径或命令时用 `cg_recall` 的 `literal: true`。只查一个项目时传 `project` 和 `strictProject: true`。先用 `maxChars: 1600` 看片段，再按 `previewRange` 和 `contentHash` 取原文。知道另一个叫法时可临时补充 `alternatives`。
+> 潮汐星海支持展开命中上下文、查看待生效记忆和预览撤销排期。沿用 Markdown 和 SQLite FTS5，无新增运行依赖。[使用与升级说明](docs/pre-release.md) · [第一阶段对照实验](docs/lightweight-recall.md)
 
 > [!NOTE]
 > **使用前说明（关于配置与全自动整理）**
@@ -58,7 +63,7 @@
 
 > [!IMPORTANT]
 > **v2.9.0 更新亮点（检索精度与证据链升级 · 零表结构变更 & 100% 向后兼容）**
-> - **🧠 纯本地查询拆解 & 多子查询 RRF**：`cg_recall` 面对复合多主题提问自动纯本地零延迟拆出最多 2 条互补子查询并行 FTS5 + RRF 融合（含 Jaccard 去重防刷票）；同时对既无词法也无向量命中的纯图谱 1 跳邻居做温和抑权，防止无关远亲反客为主。
+> - **🧠 纯本地查询拆解 & 多子查询 RRF**：`cg_recall` 在本机为常规复合提问拆出至多 2 条互补子查询，对明确的中文三项同属性比较可拆出 3 条。使用 FTS5 + RRF 融合并去重；同时对既无词法也无向量命中的纯图谱 1 跳邻居做温和抑权，防止无关远亲反客为主。
 > - **📄 外部知识源连续聚类 & ±1 邻居窗口 & 跨文档覆盖**：`external-sources` 自动合并同文档连续命中切片，主动 `cg_recall` 默认开启 `±1` 邻居窗口拼出完整上下文（`PreInvocation` 自动注入仍保持 `neighborWindow: 0` 零额外 Token 膨胀）；识别「所有/全部/汇总/对比」等覆盖意图或指定 `coverageMode: "diverse"` 时优先跨文档/跨项目均匀覆盖。
 > - **🔍 通道溯源、四级证据充分度评估 & MCP 20 秒防重缓存**：每条记忆附加 `matchedChannels`；支持 `includeEvidence: true` 返回校准后的 `NONE / WEAK / PARTIAL / SUFFICIENT` 证据评级（遇冲突/存疑自动降级）；MCP 进程内短窗防重避免重复刷高 `access_count` 与重复调 Embedding，任意写操作立即失效缓存；DSH 适配层同步支持。
 > - **v2.5~v2.8 底座能力持续保留**：本机资源活地图（Local Atlas / `cg_atlas`）、DSH 独立双侧栏与 KV-Safe 自动召回快照锁、可选私密原典分区（`intimate`）与防污染拒答守卫。
@@ -84,7 +89,7 @@
   - `unresolved`（待解决疑点）：持续追踪尚未闭环的技术疑点与遗留问题。
 
 ### 2. 磁盘即真源（`dataStale` 实时感知）与 CJK FTS5 检索引擎
-- **纯本地 SQLite WAL + CJK 分词 FTS5**：仅依赖 Node.js（`>= 22.0.0`）内置 `node:sqlite`，对中文双字切词、英文词干与代码标识符进行高速全文索引。
+- **纯本地 SQLite WAL + CJK 分词 FTS5**：仅依赖 Node.js（`^22.16.0 || >=24.0.0`）内置 `node:sqlite`，对中文双字切词、英文词干与代码标识符进行高速全文索引。
 - **外部编辑实时感知**：你可以随时使用 VS Code、Obsidian 或任意文本编辑器直接修改 `vault/*.md`，插件会自动检测磁盘文件增删改并在顶栏提示一键重建索引。
 
 ### 3. 智能生命周期 Hook与人设记忆联动
@@ -178,7 +183,7 @@ flowchart TD
 </picture>
 </h2>
 
-> **前置要求**：**Node.js >= 22.0.0**（零第三方 npm 运行时依赖，纯 Node.js 原生 ESM 实现）。
+> **运行环境**建议使用官方 Node.js 24 或更高版本。使用 22.x 时至少需要 22.16.0。蓝汐依赖内置 SQLite 的 FTS5，不需要安装额外 npm 包。在插件根目录执行 `node lib/sqlite-runtime.mjs` 可以检查当前构建。请确认宿主与终端使用相同的 Node.js。
 
 ### 方式一 · 一句话让 Antigravity 帮你自动安装（推荐）
 
@@ -216,7 +221,7 @@ git clone https://github.com/A16Nights/antigravity-lanxi-memory.git ~/.gemini/co
    }
    ```
 
-3. 在 `~/.dsh/profiles/desktop/cordis.patch.yml` 中配置插件，并**推荐同步挂载标准 MCP 客户端**（确保全部 16 个 `cg_*` 工具在任意 DSH 版本下 100% 稳定出现在工具面与 `tool_search` 中）：
+3. 在 `~/.dsh/profiles/desktop/cordis.patch.yml` 中配置插件，并**推荐同步挂载标准 MCP 客户端**（确保全部 15 个 `cg_*` 工具在任意 DSH 版本下 100% 稳定出现在工具面与 `tool_search` 中）：
 
    ```yaml
    - id: dsh-lanxi-memory
@@ -229,7 +234,7 @@ git clone https://github.com/A16Nights/antigravity-lanxi-memory.git ~/.gemini/co
        autoRecallLimit: 5             # 自动召回条数上限
        autoOpenBrowser: true          # 打开星空界面时自动唤起系统浏览器
 
-   # 推荐配套：通过 DSH 原生 MCP Client 暴露全部 16 个 cg_* 工具（与上方 dataDir 保持一致）
+   # 推荐配套：通过 DSH 原生 MCP Client 暴露全部 15 个 cg_* 工具（与上方 dataDir 保持一致）
    - insert:
        - id: mcp-lanxi-memory
          name: '@deepseek-ai/dsh-mcp-client'
@@ -290,16 +295,19 @@ $env:LANXI_STANDALONE="1"; $env:LANXI_DATA_DIR="<目录>"; $env:PORT="39772"; no
 
 | 工具名 | 作用 |
 | --- | --- |
-| `cg_write` | 写入记忆节点（默认落 `episodic`，支持 `layer`、`project`、`importance`、`tags`、`links`） |
-| `cg_recall` | 潮汐保留度加权 + 当前项目优先召回（启用 Embedding 时自动执行 FTS5 + 语义向量混合排序） |
-| `cg_read` | 按节点 ID 读取完整 Markdown 正文、潮汐保留度、出入边关系与磁盘同步状态 |
-| `cg_update` | 更新节点正文、标题、层级、标签或重要度（带硬保护与防误降层拦截） |
+| `cg_write` | 写入记忆。可用 `valid_from` 和 `supersedes` 指定新规则生效时点和旧节点 |
+| `cg_recall` | 按项目、关键词和时点检索，支持 `strictProject`、`literal`、`alternatives`、`maxChars`、`coverageMode` 与 `includeEvidence` |
+| `cg_read` | 按 ID 取全文和关系，或用 `range`、`padding`、`ifHash` 取指定片段。`neighborWindow` 补同项目、同会话的前后摘要 |
+| `cg_update` | 修改节点。`addAliases` 可追加别名，`aliases` 用于整体替换 |
 | `cg_forget` | 显式将节点归档移入 `vault/archive/`（保留完整文件，绝不静默物理删除） |
 | `cg_link` | 在两个记忆节点之间建立有向语义关联边（自动同步写入 Markdown frontmatter） |
 | `cg_graph` | 获取全局认知图谱或指定中心节点的局部关联子图 |
+| `cg_atlas` | 管理本机项目与常用资源索引 |
+| `cg_rollback` | 列出可回滚的操作批次，按批次恢复快照 |
+| `cg_resolve_conflict` | 裁决冲突关系，保留一条或解除冲突标记 |
 | `cg_goal` | 查询、创建或更新 `goals` 层长期目标与里程碑进度 |
 | `cg_reflect` | 记录元认知反思（`self`）或登记待解决疑点（`unresolved`） |
-| `cg_maintain` | 执行潮汐维护：候选队列查询、节点晋升、访问强化、批量重要度确认、手动/AI 凝结、向量补全、项目活地图（`briefing`）、快照回滚（`rollback`）、外部源增量同步（`sync_sources`）、索引重建 |
+| `cg_maintain` | 查看待生效记忆（`upcoming`）、预览和撤销排期（`cancel_scheduled`）、候选队列查询、节点晋升、访问强化、批量重要度确认、手动/AI 凝结、向量补全、项目活地图（`briefing`）、快照回滚（`rollback`）、外部源增量同步（`sync_sources`）、索引重建 |
 | `cg_stats` | 获取各层级节点统计、潮汐水位分布、`dataStale` 磁盘新鲜度检测与脱敏配置 |
 | `cg_import_vault` | 严格只读扫描并导入外部 Markdown 目录 / Obsidian Vault |
 

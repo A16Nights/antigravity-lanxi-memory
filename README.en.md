@@ -12,7 +12,7 @@
   <a href="https://github.com/A16Nights/antigravity-lanxi-memory/stargazers"><img src="https://img.shields.io/github/stars/A16Nights/antigravity-lanxi-memory?style=flat-square&label=Stars&color=f59e0b&labelColor=1e293b" alt="Stars"></a>
   <img src="https://img.shields.io/badge/Google_Antigravity-Native_Plugin-a855f7?style=flat-square&labelColor=1e293b" alt="Antigravity">
   <img src="https://img.shields.io/badge/DeepSeek_Harness_(DSH)-Dedicated_Support-38bdf8?style=flat-square&labelColor=1e293b" alt="DSH Support">
-  <img src="https://img.shields.io/badge/Node.js-%3E%3D22.0.0-10b981?style=flat-square&labelColor=1e293b" alt="Node.js">
+  <img src="https://img.shields.io/badge/Node.js-22.16.x%2B%20%7C%2024%2B-10b981?style=flat-square&labelColor=1e293b" alt="Node.js">
   <img src="https://img.shields.io/badge/Dependencies-Zero-06b6d4?style=flat-square&labelColor=1e293b" alt="Zero Deps">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-6366f1?style=flat-square&labelColor=1e293b" alt="License"></a>
 </p>
@@ -28,6 +28,11 @@
 </div>
 
 **Lanxi Memory** is a local-first long-term memory and cognitive graph plugin built primarily for **Google Antigravity**, with dedicated standalone support for **DeepSeek Harness (DSH)** (isolated data directory, per-turn auto-ingest & intimate/verbatim routing, standalone Starfield 2.0 workbench, and native left/right sidebar entries). It blends a human-readable 5-layer Markdown vault with power-law / exponential tidal forgetting curves: core anchors and long-term goals never decay, episodic events ebb naturally unless reinforced by recall, and every archive keeps full Markdown files—**never silently deleting memories**.
+
+> [!TIP]
+> **Pre-release copy based on v2.9.3**
+> Use `cg_recall` with `literal: true` for exact commands and paths, or supply `alternatives` for known synonyms. To restrict results to one project, pass both `project` and `strictProject: true`. Start with `maxChars: 1600` and use `cg_read` with `range: hit.previewRange` and `ifHash: hit.contentHash` to verify a passage.
+> Starfield can expand a hit, list upcoming memories and preview a cancellation. The plugin still uses Markdown and SQLite FTS5 with zero additional runtime packages. [Usage and upgrade notes in Chinese](docs/pre-release.md) · [First evaluation](docs/lightweight-recall.md)
 
 > [!NOTE]
 > **Before You Start (Configuration & Autonomous Maintenance)**
@@ -58,7 +63,7 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 
 > [!IMPORTANT]
 > **v2.9.0 Highlights (Retrieval Precision & Evidence Chain Upgrade · Zero Schema Change & 100% Backward-Compatible)**
-> - **🧠 Local Query Planning & Multi-Subquery RRF**: `cg_recall` now decomposes compound multi-topic queries locally with zero LLM latency (up to 2 complementary subqueries with Jaccard deduplication) and fuses them via RRF; pure 1-hop graph-only neighbors receive gentle recency damping so unanchored high-importance neighbors never outrank direct hits.
+> - **🧠 Local Query Planning & Multi-Subquery RRF**: `cg_recall` now decomposes compound multi-topic queries locally with zero LLM latency (up to two subqueries by default, or three for explicit Chinese comparisons of a shared attribute) and fuses them via RRF; pure 1-hop graph-only neighbors receive gentle recency damping so unanchored high-importance neighbors never outrank direct hits.
 > - **📄 External Chunk Clustering, ±1 Neighbor Window & Cross-Source Coverage**: `external-sources` merges adjacent hits within the same document, expands `±1` neighbor chunks on active `cg_recall` (keeping `neighborWindow: 0` on `PreInvocation` for zero extra token overhead), and activates `diverse` cross-document/cross-project coverage on overview/comparison queries or explicit `coverageMode: "diverse"`.
 > - **🔍 Channel Provenance, 4-Level Evidence Assessment & 20s MCP Dedup Cache**: Adds `matchedChannels` provenance, optional `includeEvidence: true` (`NONE / WEAK / PARTIAL / SUFFICIENT` with automatic alert downgrade), and an in-process 20-second recall dedup cache that invalidates immediately on any write mutation. DSH adapter (`dsh/tools.js`) updated in lockstep.
 > - **v2.5–v2.8 Foundations Retained**: Local Atlas (`cg_atlas`), dedicated DSH dual-sidebar & KV-Safe snapshot lock, optional private verbatim layer (`intimate`), and pollution guard.
@@ -84,7 +89,7 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
   - `unresolved`: Tracks open technical mysteries and pending follow-ups.
 
 ### 2. Disk-as-Truth (`dataStale`) & CJK FTS5 Engine
-- **Native SQLite WAL + CJK FTS5**: Powered solely by Node.js (`>= 22.0.0`) built-in `node:sqlite` with CJK bigram tokenization, English stemming, and code identifier matching.
+- **Native SQLite WAL + CJK FTS5**: Powered solely by Node.js (`^22.16.0 || >=24.0.0`) built-in `node:sqlite` with CJK bigram tokenization, English stemming, and code identifier matching.
 - **External Edit Awareness**: Edit `vault/*.md` freely in Obsidian or VS Code; the top bar automatically detects file changes and prompts a one-click index rebuild.
 
 ### 3. Smart Lifecycle Hooks & Persona Memory Gate
@@ -174,7 +179,7 @@ flowchart TD
 </picture>
 </h2>
 
-> **Prerequisite**: **Node.js >= 22.0.0** (zero third-party npm dependencies, pure native ESM).
+> **Runtime** — Use an official Node.js 24+ build or Node.js 22.x starting at 22.16.0. Lanxi needs SQLite with FTS5 enabled. Run `node lib/sqlite-runtime.mjs` in the plugin directory and check that your host uses the same Node.js binary. No extra runtime packages are required.
 
 ### Option 1 · Let Antigravity Install It for You (Recommended)
 
@@ -212,7 +217,7 @@ Restart or reload Antigravity (`Ctrl+R`), enable **Lanxi Memory** in **Plugins**
    }
    ```
 
-3. Configure the plugin in `~/.dsh/profiles/desktop/cordis.patch.yml`, and **pair it with the standard MCP client** (recommended — guarantees all 16 `cg_*` tools are reliably exposed in the tool surface and `tool_search` across all DSH versions):
+3. Configure the plugin in `~/.dsh/profiles/desktop/cordis.patch.yml`, and **pair it with the standard MCP client** (recommended — guarantees all 15 `cg_*` tools are reliably exposed in the tool surface and `tool_search` across all DSH versions):
 
    ```yaml
    - id: dsh-lanxi-memory
@@ -225,7 +230,7 @@ Restart or reload Antigravity (`Ctrl+R`), enable **Lanxi Memory** in **Plugins**
        autoRecallLimit: 5             # Max memories injected per auto-recall
        autoOpenBrowser: true          # Auto-launch the system browser when opening the Starfield UI
 
-   # Recommended: mount all 16 cg_* tools via DSH's native MCP client (point LANXI_DATA_DIR to the same dataDir)
+   # Recommended: mount all 15 cg_* tools via DSH's native MCP client (point LANXI_DATA_DIR to the same dataDir)
    - insert:
        - id: mcp-lanxi-memory
          name: '@deepseek-ai/dsh-mcp-client'
@@ -286,16 +291,19 @@ Then visit `http://127.0.0.1:39772/` for the full Starfield 2.0 governance workb
 
 | Tool | Description |
 | --- | --- |
-| `cg_write` | Write a memory node (defaults to `episodic`; supports `layer`, `project`, `importance`, `tags`, `links`) |
-| `cg_recall` | Tidal-weighted + project-prioritized recall (hybrid FTS5 + vector ranking when embeddings are enabled) |
-| `cg_read` | Read full Markdown body, retention score, links, and disk sync state by node ID |
-| `cg_update` | Update body, title, layer, tags, or importance (with hard-protection & demotion guards) |
+| `cg_write` | Store a memory. Schedule a change with `valid_from` and `supersedes` |
+| `cg_recall` | Search by project, text or time with optional `strictProject`, `literal`, `alternatives`, `maxChars`, `coverageMode` and `includeEvidence` |
+| `cg_read` | Read a node with its links or fetch a passage with `range`, `padding` and `ifHash`. Use `neighborWindow` for nearby summaries in the same project and session |
+| `cg_update` | Edit a node. Use `addAliases` to append aliases or `aliases` to replace them |
 | `cg_forget` | Explicitly archive a node into `vault/archive/` (preserves full files, never hard-deletes) |
 | `cg_link` | Create a directed semantic link between two nodes (synced to Markdown frontmatter) |
 | `cg_graph` | Fetch the full cognitive graph or a local subgraph around a focal node |
+| `cg_atlas` | Manage the local index of projects and resources |
+| `cg_rollback` | List journal batches or restore a batch snapshot |
+| `cg_resolve_conflict` | Choose which memory takes precedence or dismiss a conflict |
 | `cg_goal` | Query, create, or update long-term `goals` milestones |
 | `cg_reflect` | Record metacognitive reflections (`self`) or open mysteries (`unresolved`) |
-| `cg_maintain` | Run tidal maintenance: candidate queues, promotion, reinforcement, `set_importance`, condense, embeddings, `briefing`, `rollback`, `sync_sources`, reindex |
+| `cg_maintain` | List upcoming memories (`upcoming`), preview or cancel a schedule (`cancel_scheduled`), review candidate queues, promotion, reinforcement, `set_importance`, condense, embeddings, `briefing`, `rollback`, `sync_sources`, reindex |
 | `cg_stats` | Inspect layer counts, retention distribution, `dataStale` status, and masked configuration |
 | `cg_import_vault` | Strictly read-only import from external Markdown folders, or Obsidian Vaults |
 

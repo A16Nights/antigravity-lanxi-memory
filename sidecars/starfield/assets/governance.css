@@ -481,7 +481,69 @@ button.gov-filter-pill.active,
 
 .gov-inspector-query-row input[type="text"] {
   flex: 1;
+  min-width: 0;
 }
+
+.gov-inspector-query-row select { width: auto; }
+.gov-inspector-query-row button, .gov-inspector-query-row > span,
+#gov-inspector-backdrop .gov-drawer-header > button { flex-shrink: 0; white-space: nowrap; }
+#gov-inspector-backdrop .gov-drawer-title { flex-wrap: wrap; }
+#gov-inspector-backdrop .gov-drawer-body { min-height: 0; }
+
+@media (max-width: 480px) {
+  #gov-inspector-backdrop .gov-inspector-controls { padding: 10px 12px; gap: 8px; }
+  #gov-inspector-backdrop .gov-drawer-header { padding: 12px; }
+  #gov-inspector-backdrop .gov-drawer-body { padding: 12px; }
+  #gov-inspector-backdrop .gov-inspector-temporal-row .row { flex-wrap: wrap; }
+  #gov-inspector-backdrop .gov-inspector-temporal-row input { min-width: 0; max-width: 100%; }
+}
+
+.gov-evidence {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 10px 12px;
+  background: var(--card);
+  border-left: 3px solid var(--cyan);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.gov-evidence button, .gov-rrf-card { overflow-wrap: anywhere; }
+.gov-evidence button { white-space: normal; }
+.gov-focused-preview { font-size: 13px; line-height: 1.65; white-space: pre-wrap; }
+.gov-inspector-query-row .gov-check-label { flex-shrink: 0; }
+@media (max-height: 640px) {
+  #gov-inspector-backdrop .gov-inspector-controls { max-height: 44dvh; overflow-y: auto; }
+}
+.gov-more-text { align-self: flex-start; }
+.gov-context {
+  position: relative;
+  max-height: min(32dvh, 300px);
+  overflow: auto;
+  padding: 10px 12px;
+  border-left: 2px solid var(--cyan);
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+}
+.gov-focused-preview mark, .gov-context mark {
+  color: inherit;
+  background: rgba(56, 189, 248, 0.2);
+  border-bottom: 1px solid var(--cyan);
+}
+.gov-plan-detail:not(:empty) {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  background: var(--bg);
+  border-left: 2px solid var(--amber);
+  overflow-wrap: anywhere;
+}
+.gov-recall-alert { color: var(--amber); font-size: 12px; }
 
 .gov-inspector-temporal-row {
   display: flex;

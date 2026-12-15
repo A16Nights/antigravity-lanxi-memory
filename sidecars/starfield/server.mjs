@@ -9,7 +9,7 @@ import path from "node:path";
 import os from "node:os";
 import http from "node:http";
 import crypto from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "../../lib/sqlite-runtime.mjs";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { LanxiEngine } from "../../lib/engine.mjs";
@@ -549,7 +549,12 @@ const server = http.createServer(async (req, res) => {
 
       if (req.method === "GET" && pathname === "/api/memory") {
         const id = url.searchParams.get("id") || "";
-        const node = engine.readMemory(id);
+        const params = url.searchParams;
+        const range = params.has("start") || params.has("end")
+          ? ["start", "end"].map(k => params.get(k)?.trim() ? Number(params.get(k)) : NaN) : undefined;
+        const node = engine.readMemory(id, {
+          range, ifHash: params.get("ifHash"), padding: Number(params.get("padding") || 0),
+        });
         if (!node) {
           sendJson(res, 404, { error: `未找到节点: ${id}` });
           return;
@@ -723,6 +728,22 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
+      if (req.method === "GET" && pathname === "/api/governance/upcoming") {
+        const { searchParams: p } = url;
+        const plans = engine.listUpcoming({
+          project: p.get("project"), offset: p.get("offset"), limit: p.get("limit") || 20,
+        });
+        sendJson(res, 200, { ok: true, ...plans });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/governance/cancel-scheduled") {
+        const args = await readBody(req);
+        if (args.dryRun === false && !args.planHash) throw new Error("请先预览排期再确认撤销");
+        sendJson(res, 200, { ok: true, ...engine.cancelScheduled(args) });
+        return;
+      }
+
       if (req.method === "GET" && pathname === "/api/governance/journal") {
         const rawLimit = Number.parseInt(url.searchParams.get("limit") || "20", 10);
         const rawOffset = Number.parseInt(url.searchParams.get("offset") || "0", 10);
@@ -761,10 +782,15 @@ const server = http.createServer(async (req, res) => {
         const asOf = typeof body.asOf === "number" && Number.isFinite(body.asOf) ? body.asOf : null;
         const layers = Array.isArray(body.layers) && body.layers.length > 0 ? body.layers : null;
         const project = typeof body.project === "string" && body.project.trim() ? body.project.trim() : null;
-        const items = await engine.recallHybrid({
+        const { memories: items, evidence } = await engine.recallHybrid({
           query,
+          literal: body.literal === true,
+          alternatives: body.alternatives,
           layers,
           project,
+          strictProject: Boolean(body.strictProject && project),
+          coverageMode: ["relevance", "diverse"].includes(body.coverageMode) ? body.coverageMode : "auto",
+          includeEvidence: true,
           limit,
           includeHistorical,
           asOf,
@@ -777,6 +803,7 @@ const server = http.createServer(async (req, res) => {
           query,
           asOf,
           includeHistorical,
+          evidence,
           vectorBackend: engine.getVectorBackendStatus(),
           items,
         });

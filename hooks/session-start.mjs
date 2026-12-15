@@ -2,6 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { LanxiEngine } from "../lib/engine.mjs";
+import { isIntimateProtectedRow } from "../lib/intimate-guard.mjs";
+import { isSessionQuarantined } from "../lib/pollution-guard.mjs";
 import { formatStableSessionBlock } from "../lib/kv-inject.mjs";
 import { resolvePluginDataDir } from "../lib/storage-path.mjs";
 
@@ -92,14 +94,18 @@ function main(input = {}) {
 
     const overview = engine.getOverview();
     const project = extractProjectName(input);
+    const eligible = row => !isIntimateProtectedRow(row, cfg) && !isSessionQuarantined(row.session_id, cfg.quarantinedSessions);
     const identityRows = engine.recall({
       query: "",
       layers: ["anchor", "self"],
       limit: 12,
       touch: false,
       detailLevel: "l2",
-    });
-    const goals = engine.listGoals().filter((g) => (g.extra?.status || "active") === "active").slice(0, 3);
+    }).filter(eligible);
+    const now = Date.now() / 1000;
+    const goals = engine.listGoals().filter(g => eligible(g) && (g.extra?.status || "active") === "active" &&
+      (g.valid_from == null || g.valid_from <= now) && (g.valid_until == null || g.valid_until > now) &&
+      (!g.superseded_by || g.valid_until > now)).slice(0, 3);
     const briefing =
       cfg.projectBriefing !== false && project
         ? engine.buildProjectBriefing(project, { maxChars: 850 })

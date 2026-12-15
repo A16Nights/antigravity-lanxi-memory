@@ -1,3 +1,4 @@
+import { runRecallTool } from "../lib/recall-tool.mjs";
 import { VALID_LAYERS } from "../lib/engine-utils.mjs";
 
 const S = (description, extra = {}) => ({ type: "string", description, ...extra });
@@ -32,6 +33,8 @@ export const TOOL_DEFS = [
         evidence_files: STR_ARR("可选：关联的本地证据文件路径数组（自动记录当前 mtime/size，后续文件变更或删除时召回自动预警）"),
         derived_from: STR_ARR("可选：来源/前身记忆节点 ID 数组"),
         verification_state: VERIFICATION,
+        valid_from: { type: "number", description: "可选生效时间（Unix 秒）。未来记忆到时生效，提前安排替换请明确提供 supersedes" },
+        supersedes: { type: "array", items: { type: "string" }, description: "可选，被替换的旧记忆 ID 列表。未来替换要求在同一项目内" },
         valid_until: N("可选过期 Unix 秒时间戳"),
         protected: B("是否强制启用防衰减硬保护"),
       },
@@ -39,21 +42,24 @@ export const TOOL_DEFS = [
   },
   {
     name: "cg_recall",
-    description: "按关键词、分层、项目与潮汐加权检索记忆（若已配置 Embedding API 则自动执行 FTS5 + 向量语义混合召回），并强化命中节点。",
+    description: "按关键词、分层、项目和有效期召回记忆，强化返回的本地节点。默认使用 FTS5 和可选向量。查命令或报错原文可用 literal，明确知道别名时可改用 alternatives。",
     inputSchema: {
       type: "object",
       required: ["query"],
       properties: {
         query: S("中文或英文检索关键词"),
+        alternatives: { type: "array", items: { type: "string", minLength: 2, maxLength: 96 }, maxItems: 2, description: "本次查询可补充 1–2 个别名或译法，如 dry run。只做本地检索，不写入记忆，不能与 literal 同用" },
+        literal: { type: "boolean", description: "按原文精确查找 1–128 个字符，区分大小写并保留内部空格。扫描完整正文、标题、别名、标签及外部切片。跳过图谱扩展和向量" },
         layers: LAYERS_ARR,
-        project: S("可选：项目名称，优先加权匹配该项目记忆（不漏出跨项目记忆）"),
-        strictProject: B("为 true 时严格只返回匹配 project 的记忆，默认 false"),
+        project: S("优先匹配的项目名称。只查此项目时同时指定 strictProject"),
+        strictProject: B("只查指定项目的记忆和外部切片，需要 project。默认 false"),
         limit: I("返回条数，默认 8"),
         includeExpired: B("是否包含已过期记忆，默认 false"),
         includeHistorical: B("是否包含已被新记忆取代的历史节点（superseded_by 非空），默认 false"),
-        asOf: N("可选双时态时间旅行时间戳（Unix 秒），仅返回该时间点有效的记忆快照"),
+        asOf: N("可选双时态时间旅行时间戳（Unix 秒），仅返回该时间点有效的记忆，跳过没有历史版本的外部切片"),
         detailLevel: S("渐进加载粒度：l0（仅索引摘要）、l1（结构概览+1-hop关联，默认）、l2（含完整正文）", { enum: ["l0", "l1", "l2"] }),
         coverageMode: S("覆盖策略：默认 auto 自动判断，diverse 优先跨源覆盖，relevance 按相关性排序", { enum: ["auto", "diverse", "relevance"] }),
+        maxChars: { type: "integer", minimum: 512, maximum: 32000, description: "可选精简模式，限制结果 JSON 字符数，返回 memories、omitted 及可选外部切片和证据。按 id 用 cg_read 展开。与 debug、l2 互斥" },
         includeEvidence: B("是否返回四级证据充分度概览，默认 false"),
         debug: B("可选：返回各 RRF 检索通道名次与分值诊断信息"),
       },
@@ -61,8 +67,14 @@ export const TOOL_DEFS = [
   },
   {
     name: "cg_read",
-    description: "按节点 ID 读取完整记忆详情、潮汐保留度、出入边关系与磁盘文件路径。",
-    inputSchema: { type: "object", required: ["id"], properties: { id: S("记忆节点 ID") } },
+    description: "按节点 ID 读取全文、关系和磁盘状态。也可将命中的 previewRange 和 contentHash 作为 range 和 ifHash，仅核对该处原文。",
+    inputSchema: { type: "object", required: ["id"], properties: {
+      id: S("记忆节点 ID"),
+      range: { type: "array", items: { type: "integer", minimum: 0 }, minItems: 2, maxItems: 2, description: "仅取正文 [起点,终点) UTF-16 偏移，最多 4096，可直接传 previewRange" },
+      padding: { type: "integer", minimum: 0, maximum: 1024, description: "可选，按 range 读取时前后各多取的字符数，正文合计最多 4096" },
+      ifHash: { type: "string", description: "可传召回的 contentHash，对照索引和磁盘核实原文，正文已变更时拒绝按旧位置读取" },
+      neighborWindow: { type: "integer", minimum: 0, maximum: 3, description: "可选，前后各取 0–3 条同会话同项目的有效摘要，不展开私密内容，默认 0" },
+    } },
   },
   {
     name: "cg_update",
@@ -82,7 +94,8 @@ export const TOOL_DEFS = [
         project: S("项目名"),
         rejection_reason: S("弃用原因"),
         tags: STR_ARR("标签数组"),
-        aliases: STR_ARR("别名数组"),
+        aliases: STR_ARR("完整替换别名列表"),
+        addAliases: STR_ARR("追加别名并去重，适合补充用户确认的简称或不同语言的叫法"),
         evidence_files: STR_ARR("关联的本地证据文件路径数组（传空数组清除）"),
         derived_from: STR_ARR("来源/前身记忆节点 ID 数组（传空数组清除）"),
         verification_state: VERIFICATION,
@@ -184,31 +197,33 @@ export const TOOL_DEFS = [
   },
   {
     name: "cg_maintain",
-    description: "潮汐维护：查看维护队列（queue），晋升情景（promote），强化访问（touch），恢复归档（restore），永久删除（delete），清空已归档（purge_archived），批量修改/确认重要度（set_importance），手动或 AI 智能凝结（consolidate / ai_consolidate），批量智能整理情景（organize），知识库过时与去重体检（audit_knowledge），补全向量（backfill_embeddings），生成项目活地图（briefing），回滚节点快照（rollback），增量同步外部知识目录（sync_sources），或重建索引（rebuild）。",
+    description: "潮汐维护：查看维护队列（queue）、待生效清单（upcoming），预览或撤销未来排期（cancel_scheduled），晋升情景（promote），强化访问（touch），恢复归档（restore），永久删除（delete），清空已归档（purge_archived），批量修改/确认重要度（set_importance），手动或 AI 智能凝结（consolidate / ai_consolidate），批量智能整理情景（organize），知识库过时与去重体检（audit_knowledge），补全向量（backfill_embeddings），生成项目活地图（briefing），回滚节点快照（rollback），增量同步外部知识目录（sync_sources），或重建索引（rebuild）。",
     inputSchema: {
       type: "object",
       properties: {
-        op: S("默认 queue", { enum: ["queue", "promote", "touch", "restore", "delete", "purge_archived", "set_importance", "consolidate", "ai_consolidate", "organize", "audit_knowledge", "backfill_embeddings", "briefing", "rollback", "sync_sources", "rebuild"] }),
-        id: S("promote/touch/restore/delete/set_importance/rollback 时的目标节点 ID"),
+        op: S("默认 queue", { enum: ["queue", "upcoming", "cancel_scheduled", "promote", "touch", "restore", "delete", "purge_archived", "set_importance", "consolidate", "ai_consolidate", "organize", "audit_knowledge", "backfill_embeddings", "briefing", "rollback", "sync_sources", "rebuild"] }),
+        id: S("cancel_scheduled/promote/touch/restore/delete/set_importance/rollback 时的目标节点 ID"),
         backupFile: S("rollback 时可选指定 .bak.md 快照文件名，默认回滚最新一份"),
-        project: S("briefing/organize/audit_knowledge 时可选指定的项目名"),
+        project: S("upcoming/briefing/organize/audit_knowledge 时可选指定的项目名"),
         sourceId: S("sync_sources 时可选指定单个外部源 ID"),
         force: B("sync_sources 时是否强制全量重切"),
         ids: STR_ARR("set_importance 或 purge_archived 的批量目标节点 ID 列表"),
         importance: N("set_importance 要设置的重要度 0~1"),
         confirm: B("set_importance 时是否同时确认保护（将 hint 转为 confirmed）"),
         confirmedBy: S("确认来源标识，默认 'user'"),
-        override: B("set_importance 降低受保护节点重要度或 delete 硬保护活跃节点时传 true"),
+        override: B("更改硬保护节点时需 true，包括 cancel_scheduled、set_importance 降低重要度和 delete 活跃节点"),
         targetLayer: S("promote/consolidate 目标层", { enum: ["knowledge", "structural", "self", "anchor"] }),
         sourceIds: STR_ARR("consolidate / ai_consolidate 的源节点 ID 列表"),
         title: S("consolidate 新节点标题"),
         summary: S("consolidate 提炼后的摘要正文"),
         commit: B("ai_consolidate 时是否直接写入落盘，默认 false 仅预览草稿"),
         archiveSources: B("凝结/整理后是否归档源情景节点，默认 true"),
-        dryRun: B("organize 或 audit_knowledge 时是否仅预览不写入，audit_knowledge 默认 true"),
+        dryRun: B("是否仅预览。cancel_scheduled 和 audit_knowledge 默认 true，显式传 false 才执行。organize 默认 false"),
         maxNodes: I("organize 每次最大处理条数，默认 24，0 表示全部"),
         maxClusters: I("audit_knowledge 最大体检相似组数，默认 12"),
-        limit: I("backfill_embeddings 批量上限，默认 50"),
+        offset: { type: "integer", minimum: 0, description: "upcoming 跳过的条数，默认 0" },
+        planHash: { type: "string", description: "cancel_scheduled 可传预览返回的 planHash 来避免应用已变更的排期" },
+        limit: I("backfill_embeddings 批量上限，默认 50。upcoming 默认 20，最多 50"),
       },
     },
   },
@@ -293,36 +308,10 @@ export async function executeLanxiTool(engine, name, args = {}) {
   switch (name) {
     case "cg_write":
       return engine.writeMemory(args);
-    case "cg_recall": {
-      const coverageMode = args.coverageMode || "auto";
-      const includeEvidence = Boolean(args.includeEvidence || args.debug);
-      const q = String(args.query || "").trim().replace(/\s+/g, " ");
-      const externalHits = q
-        ? engine.searchExternalKnowledge(q, { project: args.project || "", limit: 3, neighborWindow: 1, coverageMode })
-        : [];
-      const result = await engine.recallHybrid({
-        query: q,
-        layers: args.layers,
-        project: args.project,
-        strictProject: Boolean(args.strictProject),
-        limit: args.limit ?? 8,
-        includeExpired: Boolean(args.includeExpired),
-        includeHistorical: Boolean(args.includeHistorical || args.includeSuperseded),
-        asOf: typeof args.asOf === "number" ? args.asOf : null,
-        touch: true,
-        detailLevel: args.detailLevel || "l1",
-        coverageMode,
-        includeEvidence,
-        externalHits,
-        debug: Boolean(args.debug),
-      });
-      if (externalHits.length > 0) {
-        return { ...(includeEvidence ? result : { memories: result }), externalHits };
-      }
-      return result;
-    }
+    case "cg_recall":
+      return runRecallTool(engine, args);
     case "cg_read": {
-      const node = engine.readMemory(args.id);
+      const node = engine.readMemory(args.id, { neighborWindow: args.neighborWindow, range: args.range, ifHash: args.ifHash, padding: args.padding });
       if (!node) throw new Error(`未找到记忆节点: ${args.id}`);
       return node;
     }
@@ -363,6 +352,8 @@ async function executeMaintain(engine, args) {
   const { runOrganizeSession, runKnowledgeAuditSession } = await import("../lib/organizer.mjs");
   const op = args.op || "queue";
   if (op === "queue") return engine.getMaintenanceQueue();
+  if (op === "upcoming") return engine.listUpcoming(args);
+  if (op === "cancel_scheduled") return engine.cancelScheduled(args);
   if (op === "promote") return engine.promoteMemory(args.id, args.targetLayer || "knowledge");
   if (op === "touch") return engine.touchMemory(args.id);
   if (op === "restore") return engine.restoreMemory(args.id);

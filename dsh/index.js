@@ -3,14 +3,16 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import { LanxiEngine } from "../lib/engine.mjs";
+import { LanxiEngine, VALID_LAYERS } from "../lib/engine.mjs";
+import { isIntimateProtectedRow } from "../lib/intimate-guard.mjs";
+import { detectPollution } from "../lib/pollution-guard.mjs";
 import { createLanxiToolDefs } from "./tools.js";
 import { createStarfieldLauncher, defaultDshDataDir } from "./ui-launcher.js";
 import { createUiPrefsStore, handleUiStateRequest } from "./ui-prefs.js";
 import { createDshAutoIngestor } from "./auto-ingest.js";
 
 export const name = "dsh-lanxi-memory";
-export const version = "2.9.3";
+export const version = createRequire(import.meta.url)("./package.json").version;
 
 const DSH_TOOLS_PKG = "@deepseek-ai/dsh-tools";
 
@@ -107,7 +109,7 @@ function buildRecallSectionText(items, maxChars) {
     const id = it.id || "";
     const layer = it.layer ? `[${it.layer}]` : "";
     const title = it.title ? `${it.title} — ` : "";
-    const abs = String(it.abstract || it.preview || "").replace(/\s+/g, " ").trim();
+    const abs = String((it.previewLines && it.preview) || it.abstract || it.preview || "").replace(/\s+/g, " ").trim();
     const line = `- ${layer}${title}${abs}${id ? ` (#${id})` : ""}`.trim();
     if (used + line.length > maxChars) {
       // 极小预算下仍至少给出首条（硬截断），避免有结果却无输出
@@ -244,21 +246,34 @@ export function createDshLanxiRuntime(config = {}) {
 
       const merged = [];
       const seenIds = new Set();
+      const eligible = row => {
+        if (!row?.id || seenIds.has(row.id) || isIntimateProtectedRow(row, liveCfg)) return false;
+        if (liveCfg.pollutionGuardEnabled === false) return true;
+        const opts = { title: row.title, sessionId: row.session_id, quarantinedSessions: liveCfg.quarantinedSessions };
+        return !detectPollution(row.abstract, opts).polluted &&
+          (!row.previewLines || !detectPollution(row.preview, opts).polluted);
+      };
       // 1) 固定附带核心高重要度规则/锚点节点（structural / anchor / self，确保长期约定跨会话常驻）
       try {
-        const anchors = engine.db.prepare(
-          "SELECT id, layer, title, abstract FROM nodes WHERE lifecycle_state = 'active' AND layer IN ('anchor', 'structural', 'self') AND importance >= 0.75 ORDER BY importance DESC, id ASC LIMIT 4"
-        ).all();
+        const now = Date.now() / 1000;
+        const anchors = engine.db.prepare(`
+          SELECT id, layer, title, abstract, tags_json, extra_json, session_id FROM nodes
+          WHERE lifecycle_state = 'active' AND layer IN ('anchor', 'structural', 'self') AND importance >= 0.75
+            AND (superseded_by IS NULL OR valid_until > ?)
+            AND (valid_from IS NULL OR valid_from <= ?) AND (valid_until IS NULL OR valid_until > ?)
+          ORDER BY importance DESC, id ASC LIMIT 12`).all(now, now, now);
         for (const a of anchors) {
-          if (a?.id && !seenIds.has(a.id)) { seenIds.add(a.id); merged.push(a); }
+          if (eligible(a)) { seenIds.add(a.id); merged.push(a); }
+          if (merged.length === 4) break;
         }
       } catch {}
-      // 2) 按当前用户话题执行动态 4 路召回（跳过 intimate 层隐私节点，仅在明确检索时由工具读取）
+      // 2) 按当前话题做本地召回，排除私密层、受保护标签和隔离会话。
       if (query) {
-        const result = await engine.recall({ query, limit, detailLevel: "l0", touch: false });
+        const result = await engine.recall({ query, limit, layers: VALID_LAYERS.filter(l => l !== "intimate"),
+          skipProjection: true, touch: false });
         const list = Array.isArray(result) ? result : (result?.memories || []);
         for (const it of list) {
-          if (!it?.id || seenIds.has(it.id) || it.layer === "intimate") continue;
+          if (!eligible(it)) continue;
           seenIds.add(it.id);
           merged.push(it);
         }
@@ -355,7 +370,8 @@ export function withCompatSchema(def, defineToolFn = hostDefineTool) {
       },
       async execute(args) {
         const res = await def.execute(args || {});
-        return { text: typeof res === "string" ? res : JSON.stringify(res, null, 2) };
+        const compact = def.name === "cg_recall" && args?.maxChars != null;
+        return { text: typeof res === "string" ? res : JSON.stringify(res, null, compact ? 0 : 2) };
       },
     });
   }

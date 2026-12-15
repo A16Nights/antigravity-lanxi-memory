@@ -7,8 +7,10 @@
 
 const ACTION_META = {
   all: { label: "全部动作", cls: "" },
+  upcoming: { label: "待生效", cls: "" },
   archive: { label: "归档 archive", cls: "gov-act-archive" },
   supersede: { label: "冲突取代 supersede", cls: "gov-act-supersede" },
+  cancel_schedule: { label: "撤销排期", cls: "gov-act-supersede" },
   merge: { label: "合并 merge", cls: "gov-act-merge" },
   delete: { label: "删除 delete", cls: "gov-act-delete" },
 };
@@ -62,7 +64,7 @@ export function initGovernanceJournal(bridge) {
   titleRow.appendChild(headerBadge);
   titleGroup.appendChild(titleRow);
   titleGroup.appendChild(
-    el("div", "gov-drawer-sub", "检视归档 / 合并 / 冲突取代 / 删除的历史事务批次，支持一键原子回滚")
+    el("div", "gov-drawer-sub", "查看待生效的规则，或预览并回滚历史事务。")
   );
   header.appendChild(titleGroup);
 
@@ -78,11 +80,13 @@ export function initGovernanceJournal(bridge) {
   const filterBar = el("div", "gov-filter-bar");
   const pillsWrap = el("div", "gov-filter-pills");
   const filterButtons = new Map();
-  for (const key of ["all", "archive", "supersede", "merge", "delete"]) {
+  for (const key of ["all", "upcoming", "archive", "supersede", "cancel_schedule", "merge", "delete"]) {
     const btn = el("button", "gov-filter-pill" + (key === "all" ? " active" : ""), ACTION_META[key].label);
     btn.addEventListener("click", () => {
       clearConfirmState();
       state.action = key === "all" ? "" : key;
+      unrolledLabel.style.display = key === "upcoming" ? "none" : "";
+      state.items = [];
       state.offset = 0;
       for (const [k, b] of filterButtons.entries()) {
         b.classList.toggle("active", k === key);
@@ -159,6 +163,81 @@ export function initGovernanceJournal(bridge) {
     }
   }
 
+  function renderUpcoming() {
+    if (!state.items.length) bodyEl.appendChild(el("div", "gov-empty", "暂无待生效记忆"));
+    for (const item of state.items) {
+      const card = el("div", "gov-batch-card");
+      const head = el("div", "gov-card-head");
+      head.appendChild(el("strong", "", item.title || item.id));
+      const preview = el("button", "sm", "预览撤销");
+      if (!item.followedBy) head.appendChild(preview);
+      const end = item.valid_until == null ? "" : `，${fmtTime(item.valid_until)} 截止`;
+      const interval = el("div", "muted", `${fmtTime(item.valid_from)} 生效${end} · ${item.project || "无项目"} · ${item.id}`);
+      const detail = el("div", "gov-plan-detail");
+      card.append(head, interval, el("div", "", item.followedBy
+        ? `请先处理后续排期 ${item.followedBy}`
+        : item.supersedes.length ? `将替换 ${item.supersedes.length} 条旧记忆` : "新增记忆"), detail);
+      const request = args => api("/api/governance/cancel-scheduled", {
+        method: "POST", body: JSON.stringify({ id: item.id, ...args }),
+      });
+      preview.addEventListener("click", async () => {
+        preview.disabled = true;
+        try {
+          const plan = await request({ dryRun: true });
+          detail.replaceChildren(el("div", "gov-recall-alert", "撤销会将这条未来记忆归档。可在「撤销排期」中回滚。"));
+          for (const prior of plan.restore) {
+            const name = prior.title && prior.title !== prior.id ? `${prior.title}（${prior.id}）` : prior.id;
+            const until = prior.valid_until == null ? "恢复为无截止时间"
+              : prior.valid_until <= plan.valid_from ? `仍于 ${fmtTime(prior.valid_until)} 截止`
+                : `恢复至 ${fmtTime(prior.valid_until)} 截止`;
+            detail.appendChild(el("div", "", `${name} · ${until}`));
+          }
+          const actions = el("div", "gov-actions-group");
+          const confirm = el("button", "sm danger", "确认撤销排期");
+          const back = el("button", "sm", "保留排期");
+          const check = el("input");
+          if (plan.requiresOverride) {
+            const label = el("label", "gov-check-label");
+            check.type = "checkbox";
+            label.append(check, "确认更改受保护的记忆");
+            detail.appendChild(label);
+            confirm.disabled = true;
+            check.addEventListener("change", () => { confirm.disabled = !check.checked; });
+          }
+          back.addEventListener("click", () => { detail.replaceChildren(); preview.disabled = false; });
+          confirm.addEventListener("click", async () => {
+            confirm.disabled = back.disabled = check.disabled = true;
+            try {
+              await request({ dryRun: false, override: check.checked, planHash: plan.planHash });
+              toast("已撤销排期，未来记忆已归档");
+              if (card.isConnected && state.open) filterButtons.get("cancel_schedule").click();
+              await refreshStarfield?.();
+            } catch (error) {
+              toast(error.message || "撤销失败，请刷新后重试");
+              await loadJournal();
+            }
+          });
+          actions.append(confirm, back);
+          detail.appendChild(actions);
+        } catch (error) {
+          preview.disabled = false;
+          toast(error.message || "预览失败，请刷新后重试");
+        }
+      });
+      bodyEl.appendChild(card);
+    }
+    if (state.offset || state.hasMore) {
+      const row = el("div", "gov-actions-group");
+      for (const step of [-1, 1]) {
+        const button = el("button", "sm", step < 0 ? "上一页" : "下一页");
+        button.disabled = step < 0 ? !state.offset : !state.hasMore;
+        button.addEventListener("click", () => { state.offset += step * state.limit; loadJournal(); });
+        row.appendChild(button);
+      }
+      bodyEl.appendChild(row);
+    }
+  }
+
   function renderList() {
     bodyEl.textContent = "";
 
@@ -173,11 +252,12 @@ export function initGovernanceJournal(bridge) {
       return;
     }
 
-    if (state.loading && state.items.length === 0) {
+    if (state.loading && (state.action === "upcoming" || state.items.length === 0)) {
       bodyEl.appendChild(el("div", "gov-empty", "正在加载事务批次历史..."));
       return;
     }
 
+    if (state.action === "upcoming") return renderUpcoming();
     if (state.items.length === 0) {
       const empty = el("div", "gov-empty");
       empty.appendChild(el("div", "title-sm", "当前筛选条件下暂无事务批次"));
@@ -244,6 +324,9 @@ export function initGovernanceJournal(bridge) {
       head.appendChild(actionWrap);
       card.appendChild(head);
 
+      if (!batch.rolledBack && batch.action === "cancel_schedule") {
+        card.appendChild(el("div", "gov-recall-alert", "回滚将恢复原排期。若已到生效时间，当前召回结果可能立即改变。"));
+      }
       card.appendChild(el("div", "gov-batch-id", `Batch: ${batch.batchId}`));
 
       const nodeIds = Array.isArray(batch.nodeIds) ? batch.nodeIds.filter(Boolean) : [];
@@ -319,6 +402,14 @@ export function initGovernanceJournal(bridge) {
         limit: String(state.limit),
         offset: String(state.offset),
       });
+      if (state.action === "upcoming") {
+        const page = await api("/api/governance/upcoming?" + qs);
+        if (seq !== loadSeq) return;
+        state.items = page.items;
+        state.hasMore = page.hasMore;
+        headerBadge.textContent = "待生效";
+        return;
+      }
       if (state.action) qs.set("action", state.action);
       if (state.onlyUnrolled) qs.set("onlyUnrolled", "1");
 

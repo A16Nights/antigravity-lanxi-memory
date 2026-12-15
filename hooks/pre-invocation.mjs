@@ -55,7 +55,9 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
     strictness,
     limit: fetchLimit,
     touch: false,
-    detailLevel: "l0",
+    // Keep full metadata in-process for the intimate/verbatim and pollution checks.
+    // Only filterRecallResults' bounded output reaches the prompt.
+    skipProjection: true,
   });
 
   const idHits = engine

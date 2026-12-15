@@ -21,10 +21,17 @@ description: >-
 - `episodic`（情景事件，默认落层）：默认按幂律/指数潮汐遗忘曲线随时间衰减，被召回或 `touch` 时触发访问强化（涨潮）；高频或高价值节点可在维护台晋升或由可选 AI 智能凝结为 `knowledge`。
 - `unresolved`（待解决问题）：持续追踪的未决疑点或待办。
 
-## 14 个 MCP 工具
+## 按需召回
+- 初查可用 `cg_recall` 的 `maxChars: 1600` 控制上下文。`omitted` 非零表示省略了候选，关键结论请按 ID 查原文。`cg_read` 的 `neighborWindow: 1` 可补充前后各一条同会话、同项目的摘要。
+- `project` 默认加权。明确限定项目时加 `strictProject: true`。比较两项或三项的同一属性时启用 `includeEvidence`，若有 `missingSubQueries` 则单独补查。`PARTIAL`、`WEAK` 或 `NONE` 表示证据仍有缺口，`SUFFICIENT` 也需要核对原文。
+- 精确查命令、路径或报错时用 `literal: true`，区分大小写和内部空格。已知译法或别名可另用 `alternatives` 传至多两项，不能与 `literal` 同用。若结果含 `previewRange`、`contentHash`，按该 ID 用 `cg_read` 传 `range`、`ifHash` 和可选 `padding: 320` 核实正文。
+- 查看未来记忆用 `cg_maintain(op="upcoming")`。撤销前按未来 ID 调用 `cancel_scheduled` 预览。核对影响后用同一次的 `planHash` 和 `dryRun: false` 执行，受保护内容需用户确认并传 `override: true`。不要直接删除待生效的替换节点。
+- 用户确认别称后，用 `cg_update` 的 `addAliases` 追加。明确未来切换时间和旧记录时，用 `cg_write` 的 `valid_from`（Unix 秒）和 `supersedes`（旧 ID 数组）。不确定的替换关系留待核实。
+
+## 15 个 MCP 工具
 - `cg_write`（支持 `project`、`importanceSource`、`rejection_reason`、`supersedes` 与双时态冲突检测） / `cg_recall`（支持 `project` 优先加权、`detailLevel` L0/L1/L2、`asOf` 时间切片、`includeHistorical` 与 `rrfDebug`） / `cg_read` / `cg_update` / `cg_forget`
 - `cg_link` / `cg_graph`
-- `cg_goal` / `cg_reflect`
+- `cg_goal` / `cg_reflect` / `cg_atlas`
 - `cg_rollback`（按 `batchId` 原子回滚归档/取代/合并/删除批次） / `cg_resolve_conflict`（冲突裁决：`supersede` / `dismiss`）
-- `cg_maintain`（`queue` / `promote` / `touch` / `set_importance` / `consolidate` / `ai_consolidate` / `backfill_embeddings` / `rebuild`）
+- `cg_maintain`（`queue` / `promote` / `touch` / `set_importance` / `consolidate` / `ai_consolidate` / `backfill_embeddings` / `rebuild` / `upcoming` / `cancel_scheduled`）
 - `cg_stats`（含磁盘真源 `dataStale` 检测） / `cg_import_vault`

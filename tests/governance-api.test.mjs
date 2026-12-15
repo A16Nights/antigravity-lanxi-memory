@@ -239,6 +239,9 @@ test("v2.1.0 Commit 1: /api/governance/* HTTP contract (conflicts pagination, 40
     assert.equal(dbg1.ok, true);
     assert.ok(dbg1.vectorBackend && dbg1.vectorBackend.backend);
     assert.ok(dbg1.items.length >= 1 && dbg1.items[0].rrfDebug);
+    assert.ok(dbg1.evidence.directHitCount > 0);
+    assert.ok(Array.isArray(dbg1.items[0].rrfDebug.previewRanges));
+    assert.ok(dbg1.items[0].rrfDebug.contributions.lexical > 0);
     const accessBefore = dbg1.items[0].access_count;
 
     const rDbg2 = await fetch(`${srv.baseUrl}/api/governance/recall-debug`, {

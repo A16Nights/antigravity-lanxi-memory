@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import readline from "node:readline";
 import { LanxiEngine, VALID_LAYERS } from "./lib/engine.mjs";
 import { runOrganizeSession, runKnowledgeAuditSession } from "./lib/organizer.mjs";
+import { runRecallTool } from "./lib/recall-tool.mjs";
 import { createRecallDedupCache } from "./lib/retrieval-enhancements.mjs";
 
 const PKG_VERSION = createRequire(import.meta.url)("./package.json").version;
@@ -37,6 +38,8 @@ const TOOLS = [
         evidence_files: { type: "array", items: { type: "string" }, description: "可选：关联的本地证据文件路径数组（自动记录当前 mtime/size，后续文件变更或删除时召回自动预警）" },
         derived_from: { type: "array", items: { type: "string" }, description: "可选：来源/前身记忆节点 ID 数组" },
         verification_state: { type: "string", enum: ["verified", "unverified", "doubted"], description: "可选：验证状态（doubted 会在召回时触发核实提醒）" },
+        valid_from: { type: "number", description: "可选生效时间（Unix 秒）。未来记忆到时生效，提前安排替换请明确提供 supersedes" },
+        supersedes: { type: "array", items: { type: "string" }, description: "可选，被替换的旧记忆 ID 列表。未来替换要求在同一项目内" },
         valid_until: { type: "number", description: "可选过期 Unix 秒时间戳" },
         protected: { type: "boolean", description: "是否强制启用防衰减硬保护" }
       }
@@ -44,21 +47,24 @@ const TOOLS = [
   },
   {
     name: "cg_recall",
-    description: "按关键词、分层、项目与潮汐加权检索记忆（若已配置 Embedding API 则自动执行 FTS5 + 向量语义混合召回），并强化命中节点。",
+    description: "按关键词、分层、项目和有效期召回记忆，强化返回的本地节点。默认使用 FTS5 和可选向量。查命令或报错原文可用 literal，明确知道别名时可改用 alternatives。",
     inputSchema: {
       type: "object",
       required: ["query"],
       properties: {
         query: { type: "string", description: "中文或英文检索关键词" },
+        alternatives: { type: "array", items: { type: "string", minLength: 2, maxLength: 96 }, maxItems: 2, description: "本次查询可补充 1–2 个别名或译法，如 dry run。只做本地检索，不写入记忆，不能与 literal 同用" },
+        literal: { type: "boolean", description: "按原文精确查找 1–128 个字符，区分大小写并保留内部空格。扫描完整正文、标题、别名、标签及外部切片。跳过图谱扩展和向量" },
         layers: { type: "array", items: { type: "string", enum: VALID_LAYERS }, description: "可选：限定检索层级" },
-        project: { type: "string", description: "可选：项目名称，优先加权匹配该项目记忆（不漏出跨项目记忆）" },
-        strictProject: { type: "boolean", description: "为 true 时严格只返回匹配 project 的记忆，默认 false" },
+        project: { type: "string", description: "优先匹配的项目名称。只查此项目时同时指定 strictProject" },
+        strictProject: { type: "boolean", description: "只查指定项目的记忆和外部切片，需要 project。默认 false" },
         limit: { type: "integer", description: "返回条数，默认 8" },
         includeExpired: { type: "boolean", description: "是否包含已过期记忆，默认 false" },
         includeHistorical: { type: "boolean", description: "是否包含已被新记忆取代的历史节点（superseded_by 非空），默认 false" },
-        asOf: { type: "number", description: "可选双时态时间旅行时间戳（Unix 秒），仅返回该时间点有效的记忆快照" },
+        asOf: { type: "number", description: "可选双时态时间旅行时间戳（Unix 秒），仅返回该时间点有效的记忆，跳过没有历史版本的外部切片" },
         detailLevel: { type: "string", enum: ["l0", "l1", "l2"], description: "渐进加载粒度：l0（仅索引摘要）、l1（结构概览+1-hop关联，默认）、l2（含完整正文）" },
         coverageMode: { type: "string", enum: ["auto", "diverse", "relevance"], description: "覆盖策略：默认 auto 自动判断，diverse 优先跨源覆盖，relevance 按相关性排序" },
+        maxChars: { type: "integer", minimum: 512, maximum: 32000, description: "可选精简模式，限制结果 JSON 字符数，返回 memories、omitted 及可选外部切片和证据。按 id 用 cg_read 展开。与 debug、l2 互斥" },
         includeEvidence: { type: "boolean", description: "是否返回四级证据充分度概览，默认 false" },
         debug: { type: "boolean", description: "可选：返回各 RRF 检索通道名次与分值诊断信息" }
       }
@@ -66,12 +72,16 @@ const TOOLS = [
   },
   {
     name: "cg_read",
-    description: "按节点 ID 读取完整记忆详情、潮汐保留度、出入边关系与磁盘文件路径。",
+    description: "按节点 ID 读取全文、关系和磁盘状态。也可将命中的 previewRange 和 contentHash 作为 range 和 ifHash，仅核对该处原文。",
     inputSchema: {
       type: "object",
       required: ["id"],
       properties: {
-        id: { type: "string", description: "记忆节点 ID" }
+        id: { type: "string", description: "记忆节点 ID" },
+        range: { type: "array", items: { type: "integer", minimum: 0 }, minItems: 2, maxItems: 2, description: "仅取正文 [起点,终点) UTF-16 偏移，最多 4096，可直接传 previewRange" },
+        padding: { type: "integer", minimum: 0, maximum: 1024, description: "可选，按 range 读取时前后各多取的字符数，正文合计最多 4096" },
+        ifHash: { type: "string", description: "可传召回的 contentHash，对照索引和磁盘核实原文，正文已变更时拒绝按旧位置读取" },
+        neighborWindow: { type: "integer", minimum: 0, maximum: 3, description: "可选，前后各取 0–3 条同会话同项目的有效摘要，不展开私密内容，默认 0" }
       }
     }
   },
@@ -93,7 +103,8 @@ const TOOLS = [
         project: { type: "string" },
         rejection_reason: { type: "string" },
         tags: { type: "array", items: { type: "string" } },
-        aliases: { type: "array", items: { type: "string" } },
+        aliases: { type: "array", items: { type: "string" }, description: "完整替换别名列表" },
+        addAliases: { type: "array", items: { type: "string" }, description: "追加别名并去重，适合补充用户确认的简称或不同语言的叫法" },
         evidence_files: { type: "array", items: { type: "string" }, description: "关联的本地证据文件路径数组（传空数组清除）" },
         derived_from: { type: "array", items: { type: "string" }, description: "来源/前身记忆节点 ID 数组（传空数组清除）" },
         verification_state: { type: "string", enum: ["verified", "unverified", "doubted"], description: "显式更新验证状态（如标为 doubted 或 verified）" },
@@ -195,35 +206,37 @@ const TOOLS = [
   },
   {
     name: "cg_maintain",
-    description: "潮汐维护：查看维护队列（queue），晋升情景（promote），强化访问（touch），恢复归档（restore），永久删除（delete），清空已归档（purge_archived），批量修改/确认重要度（set_importance），手动或 AI 智能凝结（consolidate / ai_consolidate），批量智能整理情景（organize），知识库过时与去重体检（audit_knowledge），补全向量（backfill_embeddings），生成项目活地图（briefing），回滚节点快照（rollback），增量同步外部知识目录（sync_sources），或重建索引（rebuild）。",
+    description: "潮汐维护：查看维护队列（queue）、待生效清单（upcoming），预览或撤销未来排期（cancel_scheduled），晋升情景（promote），强化访问（touch），恢复归档（restore），永久删除（delete），清空已归档（purge_archived），批量修改/确认重要度（set_importance），手动或 AI 智能凝结（consolidate / ai_consolidate），批量智能整理情景（organize），知识库过时与去重体检（audit_knowledge），补全向量（backfill_embeddings），生成项目活地图（briefing），回滚节点快照（rollback），增量同步外部知识目录（sync_sources），或重建索引（rebuild）。",
     inputSchema: {
       type: "object",
       properties: {
         op: {
           type: "string",
-          enum: ["queue", "promote", "touch", "restore", "delete", "purge_archived", "set_importance", "consolidate", "ai_consolidate", "organize", "audit_knowledge", "backfill_embeddings", "briefing", "rollback", "sync_sources", "rebuild"],
+          enum: ["queue", "upcoming", "cancel_scheduled", "promote", "touch", "restore", "delete", "purge_archived", "set_importance", "consolidate", "ai_consolidate", "organize", "audit_knowledge", "backfill_embeddings", "briefing", "rollback", "sync_sources", "rebuild"],
           description: "默认 queue"
         },
-        id: { type: "string", description: "promote/touch/restore/delete/set_importance/rollback 时的目标节点 ID" },
+        id: { type: "string", description: "cancel_scheduled/promote/touch/restore/delete/set_importance/rollback 时的目标节点 ID" },
         backupFile: { type: "string", description: "rollback 时可选指定 .bak.md 快照文件名，默认回滚最新一份" },
-        project: { type: "string", description: "briefing/organize/audit_knowledge 时可选指定的项目名" },
+        project: { type: "string", description: "upcoming/briefing/organize/audit_knowledge 时可选指定的项目名" },
         sourceId: { type: "string", description: "sync_sources 时可选指定单个外部源 ID" },
         force: { type: "boolean", description: "sync_sources 时是否强制全量重切" },
         ids: { type: "array", items: { type: "string" }, description: "set_importance 或 purge_archived 的批量目标节点 ID 列表" },
         importance: { type: "number", description: "set_importance 要设置的重要度 0~1" },
         confirm: { type: "boolean", description: "set_importance 时是否同时确认保护（将 hint 转为 confirmed）" },
         confirmedBy: { type: "string", description: "确认来源标识，默认 'user'" },
-        override: { type: "boolean", description: "set_importance 降低受保护节点重要度或 delete 硬保护活跃节点时传 true" },
+        override: { type: "boolean", description: "更改硬保护节点时需 true，包括 cancel_scheduled、set_importance 降低重要度和 delete 活跃节点" },
         targetLayer: { type: "string", enum: ["knowledge", "structural", "self", "anchor"], description: "promote/consolidate 目标层" },
         sourceIds: { type: "array", items: { type: "string" }, description: "consolidate / ai_consolidate 的源节点 ID 列表" },
         title: { type: "string", description: "consolidate 新节点标题" },
         summary: { type: "string", description: "consolidate 提炼后的摘要正文" },
         commit: { type: "boolean", description: "ai_consolidate 时是否直接写入落盘，默认 false 仅预览草稿" },
         archiveSources: { type: "boolean", description: "凝结/整理后是否归档源情景节点，默认 true" },
-        dryRun: { type: "boolean", description: "organize 或 audit_knowledge 时是否仅预览不写入，audit_knowledge 默认 true" },
+        dryRun: { type: "boolean", description: "是否仅预览。cancel_scheduled 和 audit_knowledge 默认 true，显式传 false 才执行。organize 默认 false" },
         maxNodes: { type: "integer", description: "organize 每次最大处理条数，默认 24，0 表示全部" },
         maxClusters: { type: "integer", description: "audit_knowledge 最大体检相似组数，默认 12" },
-        limit: { type: "integer", description: "backfill_embeddings 批量上限，默认 50" }
+        offset: { type: "integer", minimum: 0, description: "upcoming 跳过的条数，默认 0" },
+        planHash: { type: "string", description: "cancel_scheduled 可传预览返回的 planHash 来避免应用已变更的排期" },
+        limit: { type: "integer", description: "backfill_embeddings 批量上限，默认 50。upcoming 默认 20，最多 50" }
       }
     }
   },
@@ -278,7 +291,8 @@ const writeTools = new Set([
 async function dispatchTool(name, args = {}) {
   const mutates = writeTools.has(name)
     || (name === "cg_goal" && (args.op === "upsert" || args.title || args.content))
-    || (name === "cg_maintain" && !["queue", "briefing"].includes(args.op || "queue") && args.dryRun !== true)
+    || (name === "cg_maintain" && !["queue", "briefing", "upcoming"].includes(args.op || "queue")
+        && (args.op === "cancel_scheduled" ? args.dryRun === false : args.dryRun !== true))
     || (name === "cg_rollback" && String(args.action || (args.batchId ? "rollback" : "list")).trim() === "rollback");
   try {
     return await executeTool(name, args);
@@ -292,42 +306,10 @@ async function executeTool(name, args) {
   switch (name) {
     case "cg_write":
       return engine.writeMemory(args);
-    case "cg_recall": {
-      const coverageMode = args.coverageMode || "auto";
-      const includeEvidence = Boolean(args.includeEvidence || args.debug);
-      const options = {
-        coverageMode, includeEvidence,
-        query: String(args.query || "").trim().replace(/\s+/g, " "),
-        layers: args.layers,
-        project: args.project,
-        strictProject: Boolean(args.strictProject),
-        limit: args.limit ?? 8,
-        includeExpired: Boolean(args.includeExpired),
-        includeHistorical: Boolean(args.includeHistorical || args.includeSuperseded),
-        asOf: typeof args.asOf === "number" ? args.asOf : null,
-        touch: true,
-        detailLevel: args.detailLevel || "l1",
-        debug: Boolean(args.debug),
-      };
-      const key = JSON.stringify({ mutationVersion: recallDedupCache.getVersion(), ...options });
-      if (!args.debug) {
-        const cached = recallDedupCache.get(key);
-        if (cached !== undefined) return structuredClone(cached);
-      }
-      const externalHits = options.query
-        ? engine.searchExternalKnowledge(options.query, {
-            project: args.project || "", limit: 3, neighborWindow: 1, coverageMode,
-          })
-        : [];
-      const result = await engine.recallHybrid({ ...options, externalHits });
-      const response = externalHits.length
-        ? { ...(includeEvidence ? result : { memories: result }), externalHits }
-        : result;
-      if (!args.debug) recallDedupCache.set(key, structuredClone(response));
-      return response;
-    }
+    case "cg_recall":
+      return runRecallTool(engine, args, recallDedupCache);
     case "cg_read": {
-      const node = engine.readMemory(args.id);
+      const node = engine.readMemory(args.id, { neighborWindow: args.neighborWindow, range: args.range, ifHash: args.ifHash, padding: args.padding });
       if (!node) throw new Error(`未找到记忆节点: ${args.id}`);
       return node;
     }
@@ -349,6 +331,8 @@ async function executeTool(name, args) {
     case "cg_maintain": {
       const op = args.op || "queue";
       if (op === "queue") return engine.getMaintenanceQueue();
+      if (op === "upcoming") return engine.listUpcoming(args);
+      if (op === "cancel_scheduled") return engine.cancelScheduled(args);
       if (op === "promote") return engine.promoteMemory(args.id, args.targetLayer || "knowledge");
       if (op === "touch") return engine.touchMemory(args.id);
       if (op === "restore") return engine.restoreMemory(args.id);
@@ -497,7 +481,7 @@ async function handleLine(line) {
         try {
           const result = await dispatchTool(toolName, toolArgs);
           sendResponse(id, {
-            content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+            content: [{ type: "text", text: JSON.stringify(result, null, toolName === "cg_recall" && toolArgs.maxChars ? 0 : 2) }],
             isError: false,
           });
         } catch (err) {
