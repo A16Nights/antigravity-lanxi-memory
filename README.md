@@ -30,7 +30,7 @@
 **蓝汐（Lanxi）** 是一款主要为 **Google Antigravity** 打造的纯本地长期记忆与认知图谱插件，同时也为 **DeepSeek Harness（DSH）** 提供了专门的独立适配支持（物理隔离数据目录、每轮自动收录与亲密/原典分流、独立星空 2.0 服务及左右侧栏原生入口）。它将「人类可读的五层纯 Markdown 真源文档（Vault）」与「幂律 / 指数潮汐遗忘曲线」深度融合：核心架构约定与长期目标永久锚定不衰减，日常情景随时间自然退潮、被频繁检索或强化则涨潮晋升，所有归档均保留完整原文件，**绝不静默丢弃任何记忆**。
 
 > [!TIP]
-> **发版前增强副本 · 基于 v2.9.3**
+> **v2.10.0 新增能力**
 > 原样查报错、路径或命令时用 `cg_recall` 的 `literal: true`。只查一个项目时传 `project` 和 `strictProject: true`。先用 `maxChars: 1600` 看片段，再按 `previewRange` 和 `contentHash` 取原文。知道另一个叫法时可临时补充 `alternatives`。
 > 潮汐星海支持展开命中上下文、查看待生效记忆和预览撤销排期。沿用 Markdown 和 SQLite FTS5，无新增运行依赖。[使用与升级说明](docs/pre-release.md) · [第一阶段对照实验](docs/lightweight-recall.md)
 

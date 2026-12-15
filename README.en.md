@@ -30,7 +30,7 @@
 **Lanxi Memory** is a local-first long-term memory and cognitive graph plugin built primarily for **Google Antigravity**, with dedicated standalone support for **DeepSeek Harness (DSH)** (isolated data directory, per-turn auto-ingest & intimate/verbatim routing, standalone Starfield 2.0 workbench, and native left/right sidebar entries). It blends a human-readable 5-layer Markdown vault with power-law / exponential tidal forgetting curves: core anchors and long-term goals never decay, episodic events ebb naturally unless reinforced by recall, and every archive keeps full Markdown files—**never silently deleting memories**.
 
 > [!TIP]
-> **Pre-release copy based on v2.9.3**
+> **What's New in v2.10.0**
 > Use `cg_recall` with `literal: true` for exact commands and paths, or supply `alternatives` for known synonyms. To restrict results to one project, pass both `project` and `strictProject: true`. Start with `maxChars: 1600` and use `cg_read` with `range: hit.previewRange` and `ifHash: hit.contentHash` to verify a passage.
 > Starfield can expand a hit, list upcoming memories and preview a cancellation. The plugin still uses Markdown and SQLite FTS5 with zero additional runtime packages. [Usage and upgrade notes in Chinese](docs/pre-release.md) · [First evaluation](docs/lightweight-recall.md)
 
