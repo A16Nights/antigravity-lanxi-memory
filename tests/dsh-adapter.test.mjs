@@ -971,3 +971,26 @@ test("DSH v2.8.6: autoRecallHook KV-Safe 会话级快照锁（同会话逐字节
     rm(dataDir);
   }
 });
+
+test("DSH v2.10.0: autoRecallHook 过采样填补被私密/隔离过滤的槽位，不留 Top-K 空洞", async () => {
+  const dataDir = tmpDir("dsh-oversample-");
+  const rt = createDshLanxiRuntime({ dataDir, autoRecallLimit: 2, kvSafeRecall: false, autoOpenBrowser: false });
+  try {
+    rt.engine.saveConfig({ ...rt.engine.loadConfig(), quarantinedSessions: ["bad-sess"] });
+    rt.engine.writeMemory({ id: "q1", content: "星云渲染管线关键配置项 A", layer: "knowledge", session_id: "bad-sess", importance: 0.9 });
+    rt.engine.writeMemory({ id: "q2", content: "星云渲染管线关键配置项 B", layer: "knowledge", session_id: "bad-sess", importance: 0.9 });
+    rt.engine.writeMemory({ id: "ok1", content: "星云渲染管线关键配置项 正常1", layer: "knowledge", session_id: "good-sess", importance: 0.5 });
+    rt.engine.writeMemory({ id: "ok2", content: "星云渲染管线关键配置项 正常2", layer: "knowledge", session_id: "good-sess", importance: 0.5 });
+    const out = await rt.autoRecallHook(
+      { message: { content: "星云渲染管线关键配置项" }, assembly: { contexts: [], sections: [] } },
+      { sessionId: "sess-oversample" }
+    );
+    const text = out?.assembly?.sections?.find((s) => s.id === "lanxi-memory-dsh-recall")?.text || "";
+    assert.match(text, /正常1/);
+    assert.match(text, /正常2/);
+    assert.doesNotMatch(text, /#q1|#q2/);
+  } finally {
+    await rt.dispose();
+    rm(dataDir);
+  }
+});

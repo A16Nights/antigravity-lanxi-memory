@@ -267,15 +267,18 @@ export function createDshLanxiRuntime(config = {}) {
           if (merged.length === 4) break;
         }
       } catch {}
-      // 2) 按当前话题做本地召回，排除私密层、受保护标签和隔离会话。
+      // 2) 按当前话题做本地召回，过采样避免私密标签或隔离会话被过滤后造成 Top-K 空洞。
       if (query) {
-        const result = await engine.recall({ query, limit, layers: VALID_LAYERS.filter(l => l !== "intimate"),
+        const fetchLimit = Math.min(24, Math.max(limit * 2, limit + 4));
+        const result = await engine.recall({ query, limit: fetchLimit, layers: VALID_LAYERS.filter(l => l !== "intimate"),
           skipProjection: true, touch: false });
         const list = Array.isArray(result) ? result : (result?.memories || []);
+        let added = 0;
         for (const it of list) {
           if (!eligible(it)) continue;
           seenIds.add(it.id);
           merged.push(it);
+          if (++added >= limit) break;
         }
       }
       return buildAutoRecallSection(merged, { maxChars });

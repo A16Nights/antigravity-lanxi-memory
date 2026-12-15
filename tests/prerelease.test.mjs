@@ -524,6 +524,19 @@ test("guarded excerpts reject stale vault text, including same-length edits befo
   assert.throws(current, /重建索引/);
 });
 
+test("ifHash rejects stale file_path outside current vault layer directory", t => {
+  const e = fixture(t);
+  const { id } = e.writeMemory({ id: "stale_path_node", content: "跨目录迁移校验样例文本", layer: "knowledge" });
+  const row = e.sqliteStore.getNodeById(id);
+  const outsideFile = path.join(e.dataDir, "outside.md");
+  fs.copyFileSync(row.file_path, outsideFile);
+  e.db.prepare("UPDATE nodes SET file_path = ? WHERE id = ?").run(outsideFile, id);
+  assert.throws(
+    () => e.readMemory(id, { range: [0, 6], ifHash: row.content_hash }),
+    /数据目录不一致|重建索引/
+  );
+});
+
 
 test("broad lexical recall builds summaries only for the selected window without changing ties or touches", t => {
   const e = fixture(t);
