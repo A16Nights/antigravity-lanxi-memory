@@ -786,6 +786,7 @@ const server = http.createServer(async (req, res) => {
           query,
           literal: body.literal === true,
           alternatives: body.alternatives,
+          assist: body.assist,
           layers,
           project,
           strictProject: Boolean(body.strictProject && project),

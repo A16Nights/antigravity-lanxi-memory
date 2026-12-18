@@ -22,6 +22,7 @@ description: >-
 - `unresolved`（待解决问题）：持续追踪的未决疑点或待办。
 
 ## 按需召回
+- 主动 `cg_recall` 默认提供本地偏好线索和中英词表辅助。`recallHint.kind` 区分偏好或限制（`preference`）、背景（`context`）和词表匹配（`translation`）。有 `via`、`related`、`translated`、`partial` 或 `caution` 时要核对说话人、原文和时点。不要把助手建议、他人选择、过往喜好或忌口推成当前偏好。只需原有排序时传 `assist: false`。
 - 初查可用 `cg_recall` 的 `maxChars: 1600` 控制上下文。`omitted` 非零表示省略了候选，关键结论请按 ID 查原文。`cg_read` 的 `neighborWindow: 1` 可补充前后各一条同会话、同项目的摘要。
 - `project` 默认加权。明确限定项目时加 `strictProject: true`。比较两项或三项的同一属性时启用 `includeEvidence`，若有 `missingSubQueries` 则单独补查。`PARTIAL`、`WEAK` 或 `NONE` 表示证据仍有缺口，`SUFFICIENT` 也需要核对原文。
 - 精确查命令、路径或报错时用 `literal: true`，区分大小写和内部空格。已知译法或别名可另用 `alternatives` 传至多两项，不能与 `literal` 同用。若结果含 `previewRange`、`contentHash`，按该 ID 用 `cg_read` 传 `range`、`ifHash` 和可选 `padding: 320` 核实正文。

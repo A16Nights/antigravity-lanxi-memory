@@ -30,9 +30,9 @@
 **蓝汐（Lanxi）** 是一款主要为 **Google Antigravity** 打造的纯本地长期记忆与认知图谱插件，同时也为 **DeepSeek Harness（DSH）** 提供了专门的独立适配支持（物理隔离数据目录、每轮自动收录与亲密/原典分流、独立星空 2.0 服务及左右侧栏原生入口）。它将「人类可读的五层纯 Markdown 真源文档（Vault）」与「幂律 / 指数潮汐遗忘曲线」深度融合：核心架构约定与长期目标永久锚定不衰减，日常情景随时间自然退潮、被频繁检索或强化则涨潮晋升，所有归档均保留完整原文件，**绝不静默丢弃任何记忆**。
 
 > [!TIP]
-> **v2.10.0 新增能力**
-> 原样查报错、路径或命令时用 `cg_recall` 的 `literal: true`。只查一个项目时传 `project` 和 `strictProject: true`。先用 `maxChars: 1600` 看片段，再按 `previewRange` 和 `contentHash` 取原文。知道另一个叫法时可临时补充 `alternatives`。
-> 潮汐星海支持展开命中上下文、查看待生效记忆和预览撤销排期。沿用 Markdown 和 SQLite FTS5，无新增运行依赖。[使用与升级说明](docs/pre-release.md) · [第一阶段对照实验](docs/lightweight-recall.md)
+> **v2.11.0 新增能力 · 个人偏好召回、中英互查与精准核对**
+> - **按个人习惯与中英说法查找**：在 `cg_recall` 里问「我平时怎么点咖啡？」可找到英文记录里的拿铁和不加糖；用 `Turn off notifications` 也能查到中文「关闭提醒」。请结合 `recallHint` 和原话区分本人偏好、经历背景、限制与词表匹配；需要原排序时传 `assist: false`。[偏好与中英召回说明](docs/recall-assist.md)
+> - **原文精确查找、按段核对与规则预约**：原样查报错、路径或命令时用 `literal: true`；只查单一项目时传 `project` + `strictProject: true`；先用 `maxChars: 1600` 取片段，再按 `previewRange` 与 `contentHash` 定点核对原文；潮汐星海支持展开命中上下文、查看待生效记忆和预览撤销排期。[v2.10.0 增强与升级说明](docs/pre-release.md) · [第一阶段对照实验](docs/lightweight-recall.md)
 
 > [!NOTE]
 > **使用前说明（关于配置与全自动整理）**
@@ -296,7 +296,7 @@ $env:LANXI_STANDALONE="1"; $env:LANXI_DATA_DIR="<目录>"; $env:PORT="39772"; no
 | 工具名 | 作用 |
 | --- | --- |
 | `cg_write` | 写入记忆。可用 `valid_from` 和 `supersedes` 指定新规则生效时点和旧节点 |
-| `cg_recall` | 按项目、关键词和时点检索，支持 `strictProject`、`literal`、`alternatives`、`maxChars`、`coverageMode` 与 `includeEvidence` |
+| `cg_recall` | 按项目、关键词和时点检索，支持 `strictProject`、`assist`、`literal`、`alternatives`、`maxChars`、`coverageMode` 与 `includeEvidence` |
 | `cg_read` | 按 ID 取全文和关系，或用 `range`、`padding`、`ifHash` 取指定片段。`neighborWindow` 补同项目、同会话的前后摘要 |
 | `cg_update` | 修改节点。`addAliases` 可追加别名，`aliases` 用于整体替换 |
 | `cg_forget` | 显式将节点归档移入 `vault/archive/`（保留完整文件，绝不静默物理删除） |

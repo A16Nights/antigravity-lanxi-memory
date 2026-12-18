@@ -425,7 +425,11 @@ test("a user-added alias survives competing notes, preserves old aliases and res
   const q = "怎么跑一次不落盘的试运行";
   const args = { query: q, detailLevel: "l0", limit: 3, touch: false };
   e.writeMemory({ id: "dry", title: "CLI 参数", project: "tool", content: "Dry run writes no output.", aliases: ["dry_run"] });
-  assert.equal((await e.recallHybrid(args)).length, 0);
+  assert.equal((await e.recallHybrid({ ...args, assist: false })).length, 0);
+  const byGlossary = (await e.recallHybrid(args))[0];
+  assert.equal(byGlossary.id, "dry");
+  assert.equal(byGlossary.recallHint.kind, "translation");
+  assert.equal(byGlossary.matchedAlias, undefined);
   const indexCount = () => e.db.prepare(`SELECT count(*) AS n FROM nodes INDEXED BY idx_nodes_named
     WHERE aliases_json <> '[]' AND lifecycle_state = 'active'`).get().n;
   assert.equal(indexCount(), 1);
@@ -443,7 +447,8 @@ test("a user-added alias survives competing notes, preserves old aliases and res
   assert.equal(indexCount(), 1);
   e.updateMemory("dry", { aliases: [] });
   assert.equal(indexCount(), 0);
-  assert.ok(!(await e.recallHybrid(args)).some(m => m.id === "dry"));
+  assert.ok(!(await e.recallHybrid({ ...args, assist: false })).some(m => m.id === "dry"));
+  assert.ok(!(await e.recallHybrid(args)).some(m => m.matchedAlias === "试运行"));
 });
 
 test("short comparison labels beat generic notes, detached digits do not stand for an option", async t => {

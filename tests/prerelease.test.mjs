@@ -144,7 +144,12 @@ test("temporary alternatives rank complete names, respect scope, retain offsets 
   assert.deepEqual(actual.memories[0].previewLines, [2, 2]);
   assert.equal(actual.evidence.level, "PARTIAL");
   assert.equal(actual.evidence.uniqueOrigins, 0);
-  assert.deepEqual((await runRecallTool(e, base, cache)).memories, []);
+  assert.deepEqual((await runRecallTool(e, { ...base, assist: false }, cache)).memories, []);
+  const translated = await e.recallHybrid({ ...base, touch: false });
+  assert.deepEqual(ids(translated.memories), ["ok"]);
+  assert.equal(translated.memories[0].recallHint.kind, "translation");
+  assert.equal(translated.memories[0].matchedAlternative, undefined);
+  assert.equal(translated.evidence.uniqueOrigins, 0);
   assert.deepEqual((await runRecallTool(e, { ...base, alternatives: ["nonexistent"] }, cache)).memories, []);
   assert.equal(e.readMemory("ok").access_count, 1);
   assert.deepEqual(e.readMemory("ok").aliases, ["simulate"]);

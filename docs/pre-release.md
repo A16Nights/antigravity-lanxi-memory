@@ -1,5 +1,7 @@
 # 蓝汐 v2.10.0 增强与升级说明
 
+> 本文保留v2.10.0的历史数据。后续的本地偏好线索、中英词表和同口径复测见[偏好与中英召回](recall-assist.md)。
+
 2026-12-15 · 基线 [v2.9.3 / e2e7102](https://github.com/A16Nights/antigravity-lanxi-memory/commit/e2e7102bc4ab87cd4ab0284d6e2a39f6a8ff81b4)
 
 本版本让蓝汐更容易找回一条具体的原话、判断比较题还缺哪一项，并在新规则生效之前撤销安排。保留 15 个 MCP 工具、Markdown 真源、SQLite schema v4 和原有可选向量通道。没有新增运行依赖、模型、服务、定时器或数据表。

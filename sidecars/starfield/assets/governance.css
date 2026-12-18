@@ -485,6 +485,9 @@ button.gov-filter-pill.active,
 }
 
 .gov-inspector-query-row select { width: auto; }
+.gov-inspector-options { flex-wrap: wrap; }
+.gov-inspector-options input[type="text"] { flex-basis: min(100%, 206px); }
+.gov-inspector-options .gov-check-label:has(input:disabled) { opacity: .58; }
 .gov-inspector-query-row button, .gov-inspector-query-row > span,
 #gov-inspector-backdrop .gov-drawer-header > button { flex-shrink: 0; white-space: nowrap; }
 #gov-inspector-backdrop .gov-drawer-title { flex-wrap: wrap; }
@@ -512,6 +515,21 @@ button.gov-filter-pill.active,
 
 .gov-evidence button, .gov-rrf-card { overflow-wrap: anywhere; }
 .gov-evidence button { white-space: normal; }
+.gov-recall-hints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.gov-hint {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(56, 189, 248, .12);
+  color: var(--cyan);
+}
+.gov-hint.caution { background: rgba(251, 191, 36, .12); color: var(--amber); }
 .gov-focused-preview { font-size: 13px; line-height: 1.65; white-space: pre-wrap; }
 .gov-inspector-query-row .gov-check-label { flex-shrink: 0; }
 @media (max-height: 640px) {

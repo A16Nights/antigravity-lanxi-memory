@@ -48,6 +48,7 @@ export const TOOL_DEFS = [
       required: ["query"],
       properties: {
         query: S("中文或英文检索关键词"),
+        assist: { type: "boolean", description: "默认开启本地偏好线索和中英词表。recallHint 仅供回看原文。传 false 可关闭，literal 和手动 alternatives 自动优先" },
         alternatives: { type: "array", items: { type: "string", minLength: 2, maxLength: 96 }, maxItems: 2, description: "本次查询可补充 1–2 个别名或译法，如 dry run。只做本地检索，不写入记忆，不能与 literal 同用" },
         literal: { type: "boolean", description: "按原文精确查找 1–128 个字符，区分大小写并保留内部空格。扫描完整正文、标题、别名、标签及外部切片。跳过图谱扩展和向量" },
         layers: LAYERS_ARR,

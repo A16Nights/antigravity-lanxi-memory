@@ -30,9 +30,9 @@
 **Lanxi Memory** is a local-first long-term memory and cognitive graph plugin built primarily for **Google Antigravity**, with dedicated standalone support for **DeepSeek Harness (DSH)** (isolated data directory, per-turn auto-ingest & intimate/verbatim routing, standalone Starfield 2.0 workbench, and native left/right sidebar entries). It blends a human-readable 5-layer Markdown vault with power-law / exponential tidal forgetting curves: core anchors and long-term goals never decay, episodic events ebb naturally unless reinforced by recall, and every archive keeps full Markdown files—**never silently deleting memories**.
 
 > [!TIP]
-> **What's New in v2.10.0**
-> Use `cg_recall` with `literal: true` for exact commands and paths, or supply `alternatives` for known synonyms. To restrict results to one project, pass both `project` and `strictProject: true`. Start with `maxChars: 1600` and use `cg_read` with `range: hit.previewRange` and `ifHash: hit.contentHash` to verify a passage.
-> Starfield can expand a hit, list upcoming memories and preview a cancellation. The plugin still uses Markdown and SQLite FTS5 with zero additional runtime packages. [Usage and upgrade notes in Chinese](docs/pre-release.md) · [First evaluation](docs/lightweight-recall.md)
+> **What's New in v2.11.0 · Personal Preferences, Chinese–English Lookup & Precision Recall**
+> - **Personal preferences and Chinese–English lookup**: Ask `cg_recall` “How do I take my coffee?” to find notes about a latte, or try `Turn off notifications` to match Chinese “关闭提醒”. Check `recallHint` and the original text to distinguish personal context from expressed preferences, constraints and changes; pass `assist: false` to opt out per request. [Examples, measurements and limits](docs/recall-assist.md)
+> - **Exact recall, ranged verification & scheduled rules**: Use `literal: true` for exact commands and paths, `project` + `strictProject: true` for single-project scope, `maxChars: 1600` with `cg_read(range, ifHash)` for verified excerpts, and Starfield's Upcoming / Cancel Scheduled preview. Still pure Markdown + SQLite FTS5 with zero extra runtime packages. [v2.10.0 upgrade notes (Chinese)](docs/pre-release.md) · [First evaluation](docs/lightweight-recall.md)
 
 > [!NOTE]
 > **Before You Start (Configuration & Autonomous Maintenance)**
@@ -292,7 +292,7 @@ Then visit `http://127.0.0.1:39772/` for the full Starfield 2.0 governance workb
 | Tool | Description |
 | --- | --- |
 | `cg_write` | Store a memory. Schedule a change with `valid_from` and `supersedes` |
-| `cg_recall` | Search by project, text or time with optional `strictProject`, `literal`, `alternatives`, `maxChars`, `coverageMode` and `includeEvidence` |
+| `cg_recall` | Search by project, text or time with optional `strictProject`, `assist`, `literal`, `alternatives`, `maxChars`, `coverageMode` and `includeEvidence` |
 | `cg_read` | Read a node with its links or fetch a passage with `range`, `padding` and `ifHash`. Use `neighborWindow` for nearby summaries in the same project and session |
 | `cg_update` | Edit a node. Use `addAliases` to append aliases or `aliases` to replace them |
 | `cg_forget` | Explicitly archive a node into `vault/archive/` (preserves full files, never hard-deletes) |

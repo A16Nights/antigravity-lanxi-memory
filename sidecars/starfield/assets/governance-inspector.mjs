@@ -34,8 +34,9 @@ function computeChannelShares(rrfDebug) {
     lexical: {
       contrib: cLex,
       pct: (cLex / sum) * 100,
-      rank: ch.lexical?.rank ?? null,
-      detail: ch.lexical?.rank != null ? `BM25 ${Number(ch.lexical?.rawScore ?? 0).toFixed(2)}` : "未入 Top-K",
+      rank: rrfDebug?.assist?.used ? rrfDebug.assist.rank : ch.lexical?.rank ?? null,
+      detail: rrfDebug?.assist?.used ? `本地辅助 ×${rrfDebug.assist.weight}`
+        : ch.lexical?.rank != null ? `BM25 ${Number(ch.lexical?.rawScore ?? 0).toFixed(2)}` : "未入 Top-K",
     },
     graph: {
       contrib: cGraph,
@@ -147,7 +148,7 @@ export function initGovernanceInspector(bridge) {
   filterRow.append(el("span", "muted", "项目"), projectInput, projectList, coverage);
   controls.appendChild(filterRow);
 
-  const modeRow = el("div", "gov-inspector-query-row");
+  const modeRow = el("div", "gov-inspector-query-row gov-inspector-options");
   const literalLabel = el("label", "gov-check-label");
   const literalCheck = el("input");
   literalCheck.type = "checkbox";
@@ -157,7 +158,17 @@ export function initGovernanceInspector(bridge) {
   otherNames.setAttribute("aria-label", "临时别称或译名");
   otherNames.placeholder = "可选别称或译名，最多两个，用逗号分隔";
   const literalHint = el("small", "muted", "区分大小写和内部空格，最多 128 字符。仅查本地记忆。");
-  modeRow.append(literalLabel, otherNames);
+  const assistLabel = el("label", "gov-check-label");
+  const assistCheck = el("input");
+  assistCheck.type = "checkbox";
+  assistCheck.checked = true;
+  assistLabel.title = "按偏好线索和本地中英词表查找。精确原文或填写临时译名时停用。";
+  assistLabel.append(assistCheck, el("span", "", "偏好与中英辅助"));
+  const syncAssist = () => {
+    assistCheck.disabled = literalCheck.checked || Boolean(otherNames.value.trim());
+  };
+  otherNames.addEventListener("input", syncAssist);
+  modeRow.append(literalLabel, assistLabel, otherNames);
   controls.appendChild(modeRow);
 
   const temporalRow = el("div", "gov-inspector-temporal-row");
@@ -269,6 +280,7 @@ export function initGovernanceInspector(bridge) {
         retry.addEventListener("click", () => {
           queryInput.value = q;
           otherNames.value = "";
+          syncAssist();
           runDebugRecall();
         });
         panel.appendChild(retry);
@@ -337,6 +349,21 @@ export function initGovernanceInspector(bridge) {
       }
       card.appendChild(subMeta);
 
+      if (item.recallHint) {
+        const { kind, terms, translated, related, via, partial, caution } = item.recallHint;
+        const warning = { constraint: "含限制或否定", past: "过去的偏好", change: "可能有变更" }[caution];
+        const source = { preceding: "同会话的前一句", following: "用户后续补充", profile: "个人档案" }[via];
+        const label = source || (kind === "translation" ? "中英词表" : kind === "preference" ? "偏好或限制" : "个人相关线索");
+        const hints = el("div", "gov-recall-hints");
+        hints.title = "辅助线索需核实，不会自动写入偏好或别名。";
+        hints.appendChild(el("span", "gov-hint", label));
+        if (related) hints.appendChild(el("span", "gov-hint", "相关话题"));
+        if (translated) hints.appendChild(el("span", "gov-hint", "中英词表"));
+        if (warning || partial) hints.appendChild(el("span", "gov-hint caution", warning || "部分匹配"));
+        if (terms?.length) hints.appendChild(el("span", "muted", terms.join("、")));
+        card.appendChild(hints);
+      }
+
       const preview = el("div", "gov-focused-preview");
       const ranges = item.rrfDebug?.previewRanges || [];
       const text = (item.previewLines || ranges.length) ? item.preview : item.abstract || item.preview;
@@ -401,7 +428,7 @@ export function initGovernanceInspector(bridge) {
       const shares = computeChannelShares(item.rrfDebug);
       const track = el("div", "gov-rrf-bar-track");
       const segDefs = [
-        { key: "lexical", cls: "gov-rrf-seg-lex", title: "FTS5 BM25" },
+        { key: "lexical", cls: "gov-rrf-seg-lex", title: item.rrfDebug?.assist?.used ? "本地辅助" : "FTS5 BM25" },
         { key: "graph", cls: "gov-rrf-seg-graph", title: "图谱 1-Hop" },
         { key: "recency", cls: "gov-rrf-seg-rec", title: "潮汐时近性" },
         { key: "vector", cls: "gov-rrf-seg-vec", title: "语义向量" },
@@ -417,7 +444,7 @@ export function initGovernanceInspector(bridge) {
 
       const legend = el("div", "gov-rrf-legend");
       const chanMeta = [
-        { key: "lexical", label: "BM25 词法", dot: "var(--cyan)" },
+        { key: "lexical", label: item.rrfDebug?.assist?.used ? "本地辅助" : "BM25 词法", dot: "var(--cyan)" },
         { key: "graph", label: "图谱 1-Hop", dot: "var(--indigo)" },
         { key: "recency", label: "潮汐时近", dot: "var(--amber)" },
         { key: "vector", label: "语义向量", dot: "var(--teal)" },
@@ -489,7 +516,7 @@ export function initGovernanceInspector(bridge) {
         method: "POST",
         body: JSON.stringify({
           query,
-          literal, alternatives,
+          literal, alternatives, assist: assistCheck.checked,
           limit,
           project: projectInput.value.trim(),
           strictProject: Boolean(projectInput.value.trim()),
@@ -535,6 +562,7 @@ export function initGovernanceInspector(bridge) {
   literalCheck.addEventListener("change", () => {
     // Do not send the last literal search to an optional vector provider on a mode switch.
     searchSeq++;
+    syncAssist();
     modeRow.lastChild.replaceWith(literalCheck.checked ? literalHint : otherNames);
     state.loading = state.hasRun = false;
     state.error = null;
@@ -548,6 +576,9 @@ export function initGovernanceInspector(bridge) {
       if (e.key === "Enter" && !e.isComposing) runDebugRecall();
     });
   }
+  assistCheck.addEventListener("change", () => {
+    if (state.hasRun && queryInput.value.trim()) runDebugRecall();
+  });
   coverage.addEventListener("change", () => {
     if (state.hasRun && queryInput.value.trim()) runDebugRecall();
   });
