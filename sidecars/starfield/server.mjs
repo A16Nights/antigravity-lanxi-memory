@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { LanxiEngine } from "../../lib/engine.mjs";
 import { RAW_DEFAULT_DATA_DIR } from "../../lib/engine-utils.mjs";
 import { getStorageInfo, migratePluginDataDir } from "../../lib/storage-path.mjs";
-import { testAiConnection, isMaskedPlaceholder } from "../../lib/ai-client.mjs";
+import { testAiConnection, listUpstreamModels, isMaskedPlaceholder } from "../../lib/ai-client.mjs";
 import {
   countPendingEpisodic,
   countActiveKnowledge,
@@ -1036,13 +1036,29 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
+      if (req.method === "POST" && pathname === "/api/ai/models") {
+        const body = await readBody(req);
+        const cfg = engine.loadConfig();
+        const mergedAi = { ...cfg.ai, ...(body.ai || {}) };
+        if (!body.ai?.llmApiKey || isMaskedPlaceholder(body.ai.llmApiKey)) mergedAi.llmApiKey = cfg.ai?.llmApiKey;
+        if (!body.ai?.embeddingApiKey || isMaskedPlaceholder(body.ai.embeddingApiKey)) mergedAi.embeddingApiKey = cfg.ai?.embeddingApiKey;
+        const target = body.target === "embedding" ? "embedding" : "llm";
+        try {
+          sendJson(res, 200, await listUpstreamModels(mergedAi, { target }));
+        } catch (err) {
+          sendJson(res, 502, { ok: false, target, error: err?.message || String(err) });
+        }
+        return;
+      }
+
       if (req.method === "POST" && pathname === "/api/ai/test") {
         const body = await readBody(req);
         const cfg = engine.loadConfig();
         const mergedAi = { ...cfg.ai, ...(body.ai || {}) };
         if (!body.ai?.llmApiKey || isMaskedPlaceholder(body.ai.llmApiKey)) mergedAi.llmApiKey = cfg.ai?.llmApiKey;
         if (!body.ai?.embeddingApiKey || isMaskedPlaceholder(body.ai.embeddingApiKey)) mergedAi.embeddingApiKey = cfg.ai?.embeddingApiKey;
-        sendJson(res, 200, await testAiConnection(mergedAi));
+        const target = body.target === "llm" || body.target === "embedding" ? body.target : "all";
+        sendJson(res, 200, await testAiConnection(mergedAi, { target }));
         return;
       }
 

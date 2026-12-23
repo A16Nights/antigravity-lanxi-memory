@@ -90,7 +90,7 @@
       font-size: 14px;
     }
     .seg-nav {
-      display: flex;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
       flex-wrap: wrap;
@@ -102,16 +102,32 @@
       max-width: 100%;
     }
     .seg-nav button.seg-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 32px;
+      line-height: 1;
       border: 1px solid transparent !important;
       background: transparent !important;
       color: var(--neko-muted, var(--muted)) !important;
-      padding: 6px 12px !important;
+      padding: 0 12px !important;
       border-radius: 8px !important;
       cursor: pointer;
       font-size: 12px;
       font-weight: 500;
       white-space: nowrap;
       transition: all 0.16s ease;
+    }
+    .seg-nav button.seg-btn .badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 18px;
+      min-width: 18px;
+      padding: 0 6px;
+      line-height: 1;
+      font-size: 10.5px;
     }
     .seg-nav button.seg-btn:hover {
       color: var(--neko-text, var(--text)) !important;
@@ -143,19 +159,206 @@
       border: 1px solid var(--border);
       border-radius: 14px;
       padding: 14px 16px;
+      min-width: 0;
+      max-width: 100%;
     }
-    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
     .between { justify-content: space-between; }
-    .stack { display: flex; flex-direction: column; gap: 10px; }
+    .stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
     .two-col {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 14px;
     }
+    .two-col > * { min-width: 0; }
+    @media (max-width: 1040px) {
+      .two-col.maint-queue-grid { grid-template-columns: minmax(0, 1fr); }
+    }
     @media (max-width: 820px) {
-      .two-col { grid-template-columns: 1fr; }
+      .two-col { grid-template-columns: minmax(0, 1fr); }
       header.glass-bar { padding: 10px 12px; }
       main { padding: 12px; }
+    }
+    /* 列表批量多选复选框（通过 data-chk 豁免全局胶囊开关样式，保持紧凑精致） */
+    input[type="checkbox"][data-chk].list-chk {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      min-width: 16px;
+      margin: 0;
+      padding: 0;
+      border-radius: 5px;
+      border: 1.5px solid var(--border-hi);
+      background: var(--bg);
+      cursor: pointer;
+      flex-shrink: 0;
+      display: inline-grid;
+      place-content: center;
+      transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+    }
+    input[type="checkbox"][data-chk].list-chk:hover {
+      border-color: var(--cyan);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
+    }
+    input[type="checkbox"][data-chk].list-chk:checked {
+      background: var(--neko-grad, linear-gradient(135deg, #2563eb 0%, #3b82f6 58%, #7c3aed 100%));
+      border-color: transparent;
+      box-shadow: 0 0 8px rgba(59, 130, 246, 0.36);
+    }
+    input[type="checkbox"][data-chk].list-chk:checked::after {
+      content: "";
+      width: 8px;
+      height: 4.5px;
+      border-left: 2px solid #ffffff;
+      border-bottom: 2px solid #ffffff;
+      transform: rotate(-45deg) translate(0.5px, -1px);
+    }
+    .maint-item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 10px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+    .maint-item-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1 1 200px;
+      min-width: 0;
+      cursor: pointer;
+    }
+    .maint-item-title strong {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .maint-item-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+      flex-wrap: nowrap;
+      margin-left: auto;
+    }
+    .maint-item-actions button { white-space: nowrap; }
+    /* AI 增强可搜索上游模型组合下拉框 */
+    .ai-model-combo {
+      position: relative;
+      display: flex;
+      align-items: stretch;
+      gap: 6px;
+      min-width: 0;
+      width: 100%;
+    }
+    .ai-model-input-wrap {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+    }
+    .ai-model-input-wrap input {
+      padding-right: 30px;
+      background: var(--card);
+    }
+    .ai-model-caret {
+      position: absolute;
+      right: 4px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 24px;
+      height: 24px;
+      padding: 0 !important;
+      border: none !important;
+      background: transparent !important;
+      color: var(--muted);
+      justify-content: center;
+      border-radius: 6px;
+      box-shadow: none !important;
+    }
+    .ai-model-caret:hover {
+      color: var(--text);
+      background: rgba(148, 163, 184, 0.16) !important;
+    }
+    .ai-model-menu {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      right: 0;
+      z-index: 90;
+      max-height: 240px;
+      overflow-y: auto;
+      background: var(--card);
+      border: 1px solid var(--border-hi);
+      border-radius: 10px;
+      padding: 4px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .ai-model-menu.hidden { display: none !important; }
+    .ai-model-opt {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      text-align: left;
+      padding: 6px 9px !important;
+      border: 1px solid transparent !important;
+      border-radius: 7px !important;
+      background: transparent !important;
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+      box-shadow: none !important;
+    }
+    .ai-model-opt:hover {
+      background: rgba(56, 189, 248, 0.14) !important;
+      border-color: rgba(56, 189, 248, 0.32) !important;
+    }
+    .ai-model-opt.selected {
+      background: rgba(59, 130, 246, 0.2) !important;
+      border-color: rgba(96, 165, 250, 0.48) !important;
+      font-weight: 600;
+    }
+    .ai-model-opt-id {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+      flex: 1;
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 11.5px;
+    }
+    .ai-model-tag {
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      flex-shrink: 0;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .ai-model-tag.rec {
+      color: var(--teal);
+      border-color: rgba(45, 212, 191, 0.4);
+      background: rgba(45, 212, 191, 0.12);
+    }
+    .ai-model-empty {
+      padding: 10px 10px;
+      font-size: 11.5px;
+      color: var(--muted);
+      text-align: center;
+    }
+    .ai-model-meta {
+      font-size: 11px;
+      color: var(--muted);
     }
     button, .btn {
       background: var(--card-2);
@@ -386,11 +589,12 @@
     }
     .org-split {
       display: grid;
-      grid-template-columns: 1.15fr 1fr;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
       gap: 10px;
     }
+    .org-split > * { min-width: 0; }
     @media (max-width: 720px) {
-      .org-split { grid-template-columns: 1fr; }
+      .org-split { grid-template-columns: minmax(0, 1fr); }
       .org-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     .org-log-box {
@@ -521,7 +725,14 @@
       border: 1px solid var(--border);
       background: var(--card-2);
       cursor: pointer;
-      transition: border-color 0.15s;
+      min-width: 0;
+      max-width: 100%;
+      transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+    }
+    .feed-item.is-selected {
+      border-color: rgba(56, 189, 248, 0.78) !important;
+      background: rgba(56, 189, 248, 0.11) !important;
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.28) !important;
     }
     .feed-item:hover { border-color: var(--cyan); }
     #layer-pills button.tab.pill-filter {
@@ -1118,26 +1329,22 @@
         <div class="row between muted" id="horizon-legend" style="font-size:11.5px;flex-wrap:wrap;gap:4px;"></div>
       </div>
 
-      <div class="two-col">
-        <div class="card stack">
-          <div class="row between">
-            <span class="title-sm">快速检索</span>
-            <span class="muted">支持中文分词 + 可选语义向量</span>
-          </div>
-          <div class="row">
-            <input id="quick-q" placeholder="搜记忆、决策、标签..." style="flex:1;" onkeydown="if(event.key==='Enter') runQuickSearch()" />
-            <button class="primary sm" onclick="runQuickSearch()">检索</button>
-          </div>
-          <div id="quick-results" class="stack"></div>
+      <div class="card stack" style="gap:8px;padding:10px 14px;">
+        <div class="row" style="flex-wrap:wrap;gap:8px;">
+          <span class="title-sm" style="flex-shrink:0;">🔍 快速检索</span>
+          <input id="quick-q" placeholder="搜记忆、决策、标签（支持中文分词 + 可选语义向量）..." style="flex:1;min-width:180px;" onkeydown="if(event.key==='Enter') runQuickSearch(); else if(event.key==='Escape') clearQuickSearch();" />
+          <button class="primary sm" style="flex-shrink:0;" onclick="runQuickSearch()">检索</button>
+          <button id="quick-clear-btn" class="sm hidden" style="flex-shrink:0;" onclick="clearQuickSearch()">清空</button>
         </div>
+        <div id="quick-results" class="stack hidden"></div>
+      </div>
 
-        <div class="card stack">
-          <div class="row between">
-            <span class="title-sm">近期潮汐动态</span>
-            <button class="sm" onclick="switchView('stream')">全部记忆 ↗</button>
-          </div>
-          <div id="recent-feed" class="stack"></div>
+      <div class="card stack">
+        <div class="row between">
+          <span class="title-sm">近期潮汐动态</span>
+          <button class="sm" onclick="switchView('stream')">全部记忆 ↗</button>
         </div>
+        <div id="recent-feed" class="stack"></div>
       </div>
     </section>
 
@@ -1232,13 +1439,15 @@
             <button class="sm primary" id="btn-instant-organize" onclick="openOrganizeModal(false, 'episodic')">🚀 手动即时整理 <span id="pending-epi-badge" style="opacity:0.85;"></span></button>
             <button class="sm" id="btn-audit-knowledge" onclick="openOrganizeModal(false, 'audit')">🩺 体检过时知识 <span id="active-know-badge" style="opacity:0.8;"></span></button>
             <button class="sm" id="btn-open-org-monitor" onclick="openOrganizeModal(true)">📺 观察整理过程</button>
+            <button class="sm" id="btn-org-test-conn" onclick="testAi('llm', this)" title="一键探测当前配置的整理/总结聊天模型是否连通">🔌 检测模型连通</button>
             <button class="sm ai-btn btn-needs-sel" id="btn-ai-consolidate" title="请先在下方勾选至少 1 条情景节点" onclick="runAiConsolidatePreview()">✨ AI 凝结已选</button>
             <button class="sm btn-needs-sel" id="btn-manual-consolidate" title="请先在下方勾选至少 1 条情景节点" onclick="openManualConsolidate()">手动合并已选</button>
           </div>
         </div>
+        <div id="org-conn-status" class="muted hidden" style="font-size:12px;"></div>
       </div>
 
-      <div class="two-col">
+      <div class="two-col maint-queue-grid">
         <div class="card stack">
           <span class="title-sm">待晋升情景（高频 / 高价值 episodic）</span>
           <div id="maint-promote" class="stack"></div>
@@ -1265,9 +1474,8 @@
         <div id="maint-recent" class="stack" style="max-height:290px;overflow-y:auto;"></div>
       </div>
 
-      <div class="two-col">
-        <div class="card stack">
-          <span class="title-sm">运行开关与真源路径</span>
+      <div class="card stack">
+        <span class="title-sm">运行开关与真源路径</span>
           <div class="kv-row">
             <span>开场锚点唤醒（SessionStart Hook）</span>
             <span id="tog-session-start" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" onclick="toggleFlag('autoSessionStart')"></span>
@@ -1368,7 +1576,10 @@
           </div>
           <div class="kv-row">
             <span>后台自动整理情景（需开启聊天模型）</span>
-            <span id="tog-auto-org" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" onclick="toggleFlag('autoOrganize')"></span>
+            <div class="row" style="gap:8px;flex-wrap:nowrap;">
+              <button type="button" class="sm" onclick="testAi('llm', this)" title="检测后台自动整理所使用的聊天模型是否连通">🔌 检测连通性</button>
+              <span id="tog-auto-org" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" onclick="toggleFlag('autoOrganize')"></span>
+            </div>
           </div>
           <div id="row-auto-org-th" class="kv-row sub-setting" data-parent-label="后台自动整理情景">
             <span>后台自动整理触发阈值</span>
@@ -1428,16 +1639,19 @@
           </div>
           <div class="muted" style="margin-top:4px;">Markdown 真源目录：</div>
           <code class="path" id="vault-path">--</code>
-        </div>
+      </div>
 
-        <div class="card stack">
-          <span class="title-sm">外部知识库只读导入（Obsidian / Markdown）</span>
-          <div class="muted">严格只读扫描源目录，不修改或删除任何原文件，重复 ID 自动跳过。</div>
-          <input id="import-dir" placeholder="例如：D:\Notes\ObsidianVault 或 ~/Documents/Notes" />
-          <div class="row">
-            <button class="primary sm" onclick="importVault()">开始只读导入</button>
-            <button class="sm" data-rebuild-btn onclick="rebuildIndex(this)">重建 FTS5 索引</button>
+      <div class="card stack" style="gap:8px;">
+        <div class="row between" style="flex-wrap:wrap;gap:6px;">
+          <div>
+            <span class="title-sm">📥 外部知识库只读导入（Obsidian / Markdown）</span>
+            <span class="muted" style="margin-left:8px;font-size:12px;">严格只读扫描源目录，不修改或删除任何原文件，重复 ID 自动跳过。</span>
           </div>
+        </div>
+        <div class="row" style="flex-wrap:wrap;gap:8px;">
+          <input id="import-dir" placeholder="例如：D:\Notes\ObsidianVault 或 ~/Documents/Notes" style="flex:1;min-width:220px;" />
+          <button class="primary sm" style="flex-shrink:0;" onclick="importVault()">开始只读导入</button>
+          <button class="sm" style="flex-shrink:0;" data-rebuild-btn onclick="rebuildIndex(this)">重建 FTS5 索引</button>
         </div>
       </div>
 
@@ -1493,12 +1707,11 @@
         <div class="row between">
           <div>
             <div class="title-sm">🤖 可选 AI 增强（完全可选，默认关闭）</div>
-            <div class="muted">不填也能 100% 离线免费用。接上外部模型后可解锁「自动帮你整理合并零散记忆」和「按意思联想搜索」。密钥只存本机，页面不显示明文。</div>
+            <div class="muted">不填也能 100% 离线免费用。接上外部模型后可解锁「自动帮你整理合并零散记忆」和「按意思联想搜索」。修改即自动保存，密钥只存本机且不显示明文。</div>
           </div>
           <div class="row">
             <button class="sm" onclick="testAi()">测试是否连通</button>
             <button class="sm ai-btn" onclick="backfillEmbeddings()" title="为已有记忆生成向量，开启右侧语义联想搜索后使用">为旧记忆建语义索引</button>
-            <button class="sm primary" onclick="saveAiSettings()">保存设置</button>
           </div>
         </div>
 
@@ -1520,13 +1733,27 @@
               用来把多条零散对话自动提炼成 1 条精华笔记。填普通聊天模型即可（比如 DeepSeek / 本地聚合网关）。
             </div>
             <label class="muted" style="font-size:11.5px;margin-top:2px;">接口地址（Base URL）</label>
-            <input id="ai-llm-url" placeholder="如 https://api.deepseek.com/v1" />
-            <label class="muted" style="font-size:11.5px;">模型名称</label>
-            <input id="ai-llm-model" placeholder="如 deepseek-chat / gpt-4o-mini" />
+            <input id="ai-llm-url" placeholder="如 https://api.deepseek.com/v1" oninput="scheduleSaveAiSettings()" />
+            <div class="row between" style="gap:6px;">
+              <label class="muted" style="font-size:11.5px;">模型名称（可点拉取后直接下拉选择）</label>
+              <span class="ai-model-meta" id="ai-llm-model-meta"></span>
+            </div>
+            <div class="ai-model-combo" id="ai-llm-combo">
+              <div class="ai-model-input-wrap">
+                <input id="ai-llm-model" autocomplete="off" placeholder="如 deepseek-chat / 点右侧拉取上游模型" onfocus="openAiModelMenu('llm', false)" oninput="onAiModelInput('llm')" onkeydown="onAiModelKeydown(event, 'llm')" />
+                <button type="button" class="sm ai-model-caret" title="展开上游模型列表" onclick="toggleAiModelMenu('llm')">▾</button>
+                <div class="ai-model-menu hidden" id="ai-llm-model-menu"></div>
+              </div>
+              <button type="button" class="sm" id="btn-fetch-llm-models" style="flex-shrink:0;white-space:nowrap;" onclick="fetchUpstreamModels('llm', true)">🔄 拉取模型</button>
+            </div>
             <label class="muted" style="font-size:11.5px;">API 密钥（Key）</label>
             <div class="row">
-              <input id="ai-llm-key" type="password" placeholder="粘贴 API Key（已保存时留空不变）" style="flex:1;background:var(--card);" />
+              <input id="ai-llm-key" type="password" placeholder="粘贴 API Key（已保存时留空不变）" style="flex:1;background:var(--card);" oninput="scheduleSaveAiSettings()" />
               <button class="sm danger" onclick="clearAiKey('llm')">清空</button>
+            </div>
+            <div class="row between" style="gap:8px;margin-top:2px;">
+              <button type="button" class="sm" onclick="testAi('llm', this)">🔌 检测聊天模型连通性</button>
+              <span id="ai-llm-test-status" class="muted" style="font-size:11.5px;"></span>
             </div>
           </div>
 
@@ -1539,20 +1766,31 @@
               让搜索懂近义词（如搜“卡顿”能找到“性能慢”）。<b>需填专用 Embedding 模型</b>，不确定或没有的话保持关闭即可。
             </div>
             <label class="muted" style="font-size:11.5px;margin-top:2px;">向量接口地址（留空自动复用左侧地址）</label>
-            <input id="ai-emb-url" placeholder="留空复用左侧地址，或填如 http://127.0.0.1:11434/v1" />
-            <label class="muted" style="font-size:11.5px;">向量模型名称</label>
-            <input id="ai-emb-model" placeholder="如 BAAI/bge-m3 / nomic-embed-text / text-embedding-3-small" />
+            <input id="ai-emb-url" placeholder="留空复用左侧地址，或填如 http://127.0.0.1:11434/v1" oninput="scheduleSaveAiSettings()" />
+            <div class="row between" style="gap:6px;">
+              <label class="muted" style="font-size:11.5px;">向量模型名称（可点拉取后直接下拉选择）</label>
+              <span class="ai-model-meta" id="ai-emb-model-meta"></span>
+            </div>
+            <div class="ai-model-combo" id="ai-emb-combo">
+              <div class="ai-model-input-wrap">
+                <input id="ai-emb-model" autocomplete="off" placeholder="如 BAAI/bge-m3 / nomic-embed-text" onfocus="openAiModelMenu('embedding', false)" oninput="onAiModelInput('embedding')" onkeydown="onAiModelKeydown(event, 'embedding')" />
+                <button type="button" class="sm ai-model-caret" title="展开上游模型列表" onclick="toggleAiModelMenu('embedding')">▾</button>
+                <div class="ai-model-menu hidden" id="ai-emb-model-menu"></div>
+              </div>
+              <button type="button" class="sm" id="btn-fetch-emb-models" style="flex-shrink:0;white-space:nowrap;" onclick="fetchUpstreamModels('embedding', true)">🔄 拉取模型</button>
+            </div>
             <label class="muted" style="font-size:11.5px;">API 密钥（留空自动复用左侧密钥）</label>
             <div class="row">
-              <input id="ai-emb-key" type="password" placeholder="留空复用左侧 Key，无需重复填写" style="flex:1;background:var(--card);" />
+              <input id="ai-emb-key" type="password" placeholder="留空复用左侧 Key，无需重复填写" style="flex:1;background:var(--card);" oninput="scheduleSaveAiSettings()" />
               <button class="sm danger" onclick="clearAiKey('embedding')">清空</button>
+            </div>
+            <div class="row between" style="gap:8px;margin-top:2px;">
+              <button type="button" class="sm" onclick="testAi('embedding', this)">🔌 检测向量模型连通性</button>
+              <span id="ai-emb-test-status" class="muted" style="font-size:11.5px;"></span>
             </div>
           </div>
         </div>
 
-        <div class="muted" style="font-size:12px;">
-          💡 <b>三步上手</b>：① 点上方「从苍蓝协奏台一键导入」或手动填好地址/模型/密钥 → ② 把对应卡片右上角开关点成<b>开启</b> → ③ 点右上角<b>保存设置</b>，再点<b>测试是否连通</b>即可。
-        </div>
         <div class="muted" style="font-size:11.5px;line-height:1.55;padding:8px 10px;border-radius:8px;background:rgba(56,189,248,0.06);border:1px solid var(--border);">
           ℹ️ <b>关于 Antigravity 内部模型</b>：插件的独立后台进程（Sidecar / Stop Hook）受限于宿主安全边界，无法直接调用 Antigravity 内部模型，因此<b>后台无人值守整理与定时体检</b>需配置外部 OpenAI 兼容模型；若不想配置外部 API Key，可在「🩺 体检过时知识」弹窗点击<b>「📋 复制给 Antigravity 内部模型执行」</b>，把离线预筛出的相似知识组直接交给当前对话里的内部模型免费代劳。
         </div>
@@ -2106,7 +2344,7 @@
               <span>${retPct}%</span>
             </div>`;
         const archCheckHtml = isArchived
-          ? `<input type="checkbox" ${archiveSelectedIds.has(m.id) ? "checked" : ""} style="width:auto;" onclick="event.stopPropagation()" onchange="toggleArchiveSelect('${esc(m.id)}', this.checked)" />`
+          ? `<input type="checkbox" data-chk="1" class="list-chk" ${archiveSelectedIds.has(m.id) ? "checked" : ""} onclick="event.stopPropagation()" onchange="toggleArchiveSelect('${esc(m.id)}', this.checked)" />`
           : "";
         div.innerHTML = `
           <div class="row between" style="margin-bottom:4px;">
@@ -2736,8 +2974,25 @@
 
     async function runQuickSearch() {
       const q = document.getElementById("quick-q").value.trim();
+      const box = document.getElementById("quick-results");
+      const clearBtn = document.getElementById("quick-clear-btn");
+      if (!q) {
+        clearQuickSearch();
+        return;
+      }
       const data = await api(`/api/memories?q=${encodeURIComponent(q)}&hybrid=1&limit=6`);
-      renderFeed(document.getElementById("quick-results"), data.items || []);
+      renderFeed(box, data.items || []);
+      if (box) box.classList.remove("hidden");
+      if (clearBtn) clearBtn.classList.remove("hidden");
+    }
+
+    function clearQuickSearch() {
+      const input = document.getElementById("quick-q");
+      const box = document.getElementById("quick-results");
+      const clearBtn = document.getElementById("quick-clear-btn");
+      if (input) input.value = "";
+      if (box) { box.innerHTML = ""; box.classList.add("hidden"); }
+      if (clearBtn) clearBtn.classList.add("hidden");
     }
 
     let streamItemsCache = [];
@@ -3080,6 +3335,7 @@
       loadExternalSources().catch(() => {});
       loadBriefing().catch(() => {});
       loadMcpShare().catch(() => {});
+      autoFetchUpstreamModelsIfReady();
     }
 
     function renderRecentEpisodicFiltered() {
@@ -3104,12 +3360,13 @@
         : recentEpisodicCache;
       for (const m of filtered) selectedIds.add(m.id);
       renderRecentEpisodicFiltered();
+      syncMaintSelectionDom();
       updateSelectedLabel();
     }
 
     function clearSelectedEpisodic() {
       selectedIds.clear();
-      renderRecentEpisodicFiltered();
+      syncMaintSelectionDom();
       updateSelectedLabel();
     }
 
@@ -4016,9 +4273,12 @@
       }
       for (const m of items) {
         if (isIntimateEffectivelyHidden() && m.layer === "intimate") continue;
+        const isSel = selectedIds.has(m.id);
         const div = document.createElement("div");
-        div.className = "feed-item";
-        const checked = selectedIds.has(m.id) ? "checked" : "";
+        div.className = "feed-item" + (isSel ? " is-selected" : "");
+        div.dataset.maintId = m.id;
+        div.style.userSelect = "none";
+        const checked = isSel ? "checked" : "";
         let btns = `<button class="sm" onclick="event.stopPropagation(); openDetail('${esc(m.id)}')">查看</button>`;
         if (kind === "promote") {
           btns += `<button class="sm primary" onclick="event.stopPropagation(); quickPromote('${esc(m.id)}')">晋升</button>`;
@@ -4030,22 +4290,36 @@
           btns += `<button class="sm danger" onclick="event.stopPropagation(); quickForget('${esc(m.id)}')">归档</button>`;
         }
         div.innerHTML = `
-          <div class="row between" style="flex-wrap:nowrap;align-items:center;gap:12px;">
-            <label class="row" style="cursor:pointer;flex:1;min-width:0;flex-wrap:nowrap;align-items:center;gap:8px;" onclick="event.stopPropagation()">
-              <input type="checkbox" ${checked} style="width:auto;flex-shrink:0;" onchange="toggleSelect('${esc(m.id)}', this.checked)" />
-              <strong style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(m.title)}">${esc(m.title)}</strong>
-            </label>
-            <div class="row" style="flex-shrink:0;flex-wrap:nowrap;gap:6px;">${btns}</div>
+          <div class="maint-item-head">
+            <div class="maint-item-title">
+              <input type="checkbox" data-chk="1" class="list-chk" ${checked} onclick="event.stopPropagation()" onchange="toggleSelect('${esc(m.id)}', this.checked)" />
+              <strong title="${esc(m.title)}">${esc(m.title)}</strong>
+            </div>
+            <div class="maint-item-actions">${btns}</div>
           </div>
           <div class="muted" style="margin-top:4px;">${fmtTime(m.created_at)} · 重要度 ${Number(m.importance).toFixed(2)} · 保留 ${(Number(m.retention) * 100).toFixed(0)}% · 访问 ${m.access_count} 次</div>
         `;
+        div.addEventListener("click", (ev) => {
+          if (ev.target.closest("button, a, input")) return;
+          toggleSelect(m.id, !selectedIds.has(m.id));
+        });
         box.appendChild(div);
       }
+    }
+
+    function syncMaintSelectionDom() {
+      document.querySelectorAll(".feed-item[data-maint-id]").forEach((el) => {
+        const sel = selectedIds.has(el.dataset.maintId);
+        el.classList.toggle("is-selected", sel);
+        const chk = el.querySelector('input[type="checkbox"][data-chk]');
+        if (chk) chk.checked = sel;
+      });
     }
 
     function toggleSelect(id, checked) {
       if (checked) selectedIds.add(id);
       else selectedIds.delete(id);
+      syncMaintSelectionDom();
       updateSelectedLabel();
     }
     function updateSelectedLabel() {
@@ -4391,27 +4665,208 @@
       await refreshAll();
     }
 
+    const upstreamModelsCache = { llm: [], embedding: [] };
+    const upstreamModelsLoadedUrl = { llm: "", embedding: "" };
+    let aiSaveTimer = null;
+
+    function aiModelEls(target) {
+      const pfx = target === "embedding" ? "emb" : "llm";
+      return {
+        combo: document.getElementById(`ai-${pfx}-combo`),
+        input: document.getElementById(`ai-${pfx}-model`),
+        menu: document.getElementById(`ai-${pfx}-model-menu`),
+        meta: document.getElementById(`ai-${pfx}-model-meta`),
+        btn: document.getElementById(`btn-fetch-${pfx}-models`),
+      };
+    }
+
+    function readAiFormPayload() {
+      return {
+        llmEnabled: localAiState.llmEnabled,
+        llmBaseUrl: document.getElementById("ai-llm-url").value.trim(),
+        llmModel: document.getElementById("ai-llm-model").value.trim(),
+        llmApiKey: document.getElementById("ai-llm-key").value.trim(),
+        embeddingEnabled: localAiState.embeddingEnabled,
+        embeddingBaseUrl: document.getElementById("ai-emb-url").value.trim(),
+        embeddingModel: document.getElementById("ai-emb-model").value.trim(),
+        embeddingApiKey: document.getElementById("ai-emb-key").value.trim(),
+      };
+    }
+
+    function renderAiModelMenu(target, filterText = "") {
+      const { input, menu } = aiModelEls(target);
+      if (!menu || !input) return;
+      const list = upstreamModelsCache[target] || [];
+      const currentVal = input.value.trim();
+      const kw = String(filterText || "").trim().toLowerCase();
+      const matched = kw
+        ? list.filter((m) => m.id.toLowerCase().includes(kw))
+        : list;
+
+      if (!list.length) {
+        menu.innerHTML = `<div class="ai-model-empty">尚未读取上游模型，点右侧「🔄 拉取模型」自动获取，或直接手动输入模型名</div>`;
+        return;
+      }
+      if (!matched.length) {
+        menu.innerHTML = `<div class="ai-model-empty">上游列表无匹配「${esc(filterText)}」，可直接按当前输入作为自定义模型名使用</div>`;
+        return;
+      }
+      const maxRender = 200;
+      const slice = matched.slice(0, maxRender);
+      let html = slice.map((m) => {
+        const isSel = m.id === currentVal;
+        const tag = target === "embedding" && m.recommended
+          ? `<span class="ai-model-tag rec">推荐向量</span>`
+          : (m.kind === "embedding" ? `<span class="ai-model-tag">向量</span>` : "");
+        return `<button type="button" class="ai-model-opt${isSel ? " selected" : ""}" data-model-id="${esc(m.id)}" onmousedown="event.preventDefault(); selectUpstreamModel('${target}', this.dataset.modelId)">
+          <span class="ai-model-opt-id" title="${esc(m.id)}">${esc(m.id)}</span>
+          ${tag}
+          ${isSel ? '<span class="ai-model-tag rec">当前</span>' : ""}
+        </button>`;
+      }).join("");
+      if (matched.length > maxRender) {
+        html += `<div class="ai-model-empty">仅展示前 ${maxRender} 个（共 ${matched.length} 个），继续输入关键词筛选</div>`;
+      }
+      menu.innerHTML = html;
+    }
+
+    function openAiModelMenu(target, filterByInput = false) {
+      const other = target === "embedding" ? "llm" : "embedding";
+      closeAiModelMenu(other);
+      const { input, menu } = aiModelEls(target);
+      if (!menu || !input) return;
+      renderAiModelMenu(target, filterByInput ? input.value : "");
+      menu.classList.remove("hidden");
+    }
+
+    function closeAiModelMenu(target) {
+      const { menu } = aiModelEls(target);
+      if (menu) menu.classList.add("hidden");
+    }
+
+    function toggleAiModelMenu(target) {
+      const { menu } = aiModelEls(target);
+      if (!menu) return;
+      if (menu.classList.contains("hidden")) {
+        openAiModelMenu(target, false);
+        if (!upstreamModelsCache[target].length) {
+          fetchUpstreamModels(target, false);
+        }
+      } else {
+        closeAiModelMenu(target);
+      }
+    }
+
+    function onAiModelInput(target) {
+      openAiModelMenu(target, true);
+      scheduleSaveAiSettings();
+    }
+
+    function onAiModelKeydown(ev, target) {
+      if (ev.key === "Escape") {
+        closeAiModelMenu(target);
+      } else if (ev.key === "Enter") {
+        ev.preventDefault();
+        closeAiModelMenu(target);
+        saveAiSettings({ silentRefresh: true, quietToast: false });
+      }
+    }
+
+    function selectUpstreamModel(target, modelId) {
+      const { input } = aiModelEls(target);
+      if (input) input.value = modelId;
+      closeAiModelMenu(target);
+      saveAiSettings({
+        silentRefresh: true,
+        customToast: target === "embedding" ? `已选择向量模型：${modelId}` : `已选择聊天模型：${modelId}`,
+      });
+    }
+
+    document.addEventListener("click", (ev) => {
+      for (const target of ["llm", "embedding"]) {
+        const { combo } = aiModelEls(target);
+        if (combo && !combo.contains(ev.target)) closeAiModelMenu(target);
+      }
+    });
+
+    async function fetchUpstreamModels(target, openAfter = true) {
+      const { btn, meta } = aiModelEls(target);
+      const origText = btn ? btn.textContent : "🔄 拉取模型";
+      if (btn) { btn.disabled = true; btn.textContent = "⏳ 读取中..."; }
+      if (meta) meta.textContent = "正在读取上游...";
+      try {
+        const aiPayload = readAiFormPayload();
+        const res = await api("/api/ai/models", {
+          method: "POST",
+          body: JSON.stringify({ target, ai: aiPayload }),
+        });
+        const models = Array.isArray(res.models) ? res.models : [];
+        upstreamModelsCache[target] = models;
+        upstreamModelsLoadedUrl[target] = res.baseUrl || "";
+        if (meta) {
+          meta.textContent = models.length
+            ? `已读取 ${models.length} 个（${res.latencyMs}ms）`
+            : "上游返回列表为空";
+        }
+        if (openAfter) {
+          openAiModelMenu(target, false);
+          toast(models.length ? `已从上游读取 ${models.length} 个可选模型` : "上游连通但未返回模型列表，可手动输入");
+        } else {
+          const { menu } = aiModelEls(target);
+          if (menu && !menu.classList.contains("hidden")) renderAiModelMenu(target, "");
+        }
+      } catch (e) {
+        if (meta) meta.textContent = "读取失败";
+        if (openAfter) toast("拉取上游模型失败：" + e.message);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = origText; }
+      }
+    }
+
+    function autoFetchUpstreamModelsIfReady() {
+      const cfg = overview?.config?.ai || {};
+      const llmUrl = (document.getElementById("ai-llm-url")?.value || cfg.llmBaseUrl || "").trim();
+      const isLocal = (u) => /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?/i.test(u);
+      if (llmUrl && (cfg.hasLlmKey || isLocal(llmUrl)) && upstreamModelsLoadedUrl.llm !== llmUrl) {
+        fetchUpstreamModels("llm", false).catch(() => {});
+      }
+      const embUrl = (document.getElementById("ai-emb-url")?.value || cfg.embeddingBaseUrl || "").trim() || llmUrl;
+      if (cfg.embeddingEnabled && embUrl && (cfg.hasEmbeddingKey || cfg.hasLlmKey || isLocal(embUrl)) && upstreamModelsLoadedUrl.embedding !== embUrl) {
+        fetchUpstreamModels("embedding", false).catch(() => {});
+      }
+    }
+
+    function scheduleSaveAiSettings() {
+      if (aiSaveTimer) clearTimeout(aiSaveTimer);
+      aiSaveTimer = setTimeout(() => {
+        aiSaveTimer = null;
+        saveAiSettings({ silentRefresh: true });
+      }, 650);
+    }
+
     function toggleLocalAi(key) {
       localAiState[key] = !localAiState[key];
       setToggle(key === "llmEnabled" ? "tog-llm" : "tog-emb", localAiState[key]);
-      saveAiSettings();
+      saveAiSettings({ silentRefresh: true });
     }
     async function importAiFromOrchestrator() {
       try {
         const res = await api("/api/ai/import-orchestrator", { method: "POST", body: JSON.stringify({}) });
         toast(`已从苍蓝协奏台导入：${res.providerName} (${res.model}) 并自动开启`);
+        upstreamModelsLoadedUrl.llm = "";
         await refreshAll();
+        fetchUpstreamModels("llm", true).catch(() => {});
       } catch (e) {
         toast("导入失败: " + e.message);
       }
     }
-    function applyAiPreset(kind) {
+    async function applyAiPreset(kind) {
       if (kind === "deepseek") {
         document.getElementById("ai-llm-url").value = "https://api.deepseek.com/v1";
         document.getElementById("ai-llm-model").value = "deepseek-chat";
         localAiState.llmEnabled = true;
         setToggle("tog-llm", true);
-        toast("已填入 DeepSeek 聊天模型，填好 API Key 后点「保存设置」即可");
+        await saveAiSettings({ silentRefresh: true, customToast: "已切换 DeepSeek 预设并自动保存，填入 API Key 后即可拉取上游模型" });
       } else if (kind === "ollama") {
         document.getElementById("ai-llm-url").value = "http://127.0.0.1:11434/v1";
         document.getElementById("ai-llm-model").value = "qwen2.5:7b";
@@ -4419,7 +4874,9 @@
         document.getElementById("ai-emb-model").value = "nomic-embed-text";
         localAiState.llmEnabled = true;
         setToggle("tog-llm", true);
-        toast("已填入本地 Ollama 预设（免 Key），确认本机已拉取模型后点「保存设置」");
+        await saveAiSettings({ silentRefresh: true, customToast: "已切换本地 Ollama 预设并自动保存，正在读取本地模型..." });
+        fetchUpstreamModels("llm", false).catch(() => {});
+        fetchUpstreamModels("embedding", false).catch(() => {});
       } else if (kind === "siliconflow") {
         document.getElementById("ai-llm-url").value = "https://api.siliconflow.cn/v1";
         document.getElementById("ai-llm-model").value = "Qwen/Qwen2.5-7B-Instruct";
@@ -4429,25 +4886,30 @@
         localAiState.embeddingEnabled = true;
         setToggle("tog-llm", true);
         setToggle("tog-emb", true);
-        toast("已填入硅基流动聊天+向量预设，填上左侧 API Key 后点「保存设置」即可（右侧自动复用）");
+        await saveAiSettings({ silentRefresh: true, customToast: "已切换硅基流动聊天+向量预设并自动保存，填上 API Key 后即可拉取上游模型" });
       }
     }
-    async function saveAiSettings() {
-      const payload = {
-        ai: {
-          llmEnabled: localAiState.llmEnabled,
-          llmBaseUrl: document.getElementById("ai-llm-url").value.trim(),
-          llmModel: document.getElementById("ai-llm-model").value.trim(),
-          llmApiKey: document.getElementById("ai-llm-key").value.trim(),
-          embeddingEnabled: localAiState.embeddingEnabled,
-          embeddingBaseUrl: document.getElementById("ai-emb-url").value.trim(),
-          embeddingModel: document.getElementById("ai-emb-model").value.trim(),
-          embeddingApiKey: document.getElementById("ai-emb-key").value.trim(),
-        },
-      };
-      await api("/api/settings", { method: "POST", body: JSON.stringify(payload) });
-      toast("AI 增强设置已保存");
-      await refreshAll();
+    async function saveAiSettings({ silentRefresh = false, customToast = "", quietToast = false } = {}) {
+      if (aiSaveTimer) { clearTimeout(aiSaveTimer); aiSaveTimer = null; }
+      const payload = { ai: readAiFormPayload() };
+      const updated = await api("/api/settings", { method: "POST", body: JSON.stringify(payload) });
+      if (overview && updated) {
+        overview.config = updated;
+        const ai = updated.ai || {};
+        document.getElementById("ai-status-badge")?.classList.toggle("hidden", !ai.embeddingEnabled);
+        if (payload.ai.llmApiKey) {
+          const el = document.getElementById("ai-llm-key");
+          if (el && document.activeElement !== el) el.value = "";
+          if (el && ai.hasLlmKey) el.placeholder = `已保存密钥 (${ai.llmApiKey})，留空不变`;
+        }
+        if (payload.ai.embeddingApiKey) {
+          const el = document.getElementById("ai-emb-key");
+          if (el && document.activeElement !== el) el.value = "";
+          if (el && ai.hasEmbeddingKey) el.placeholder = `已保存密钥 (${ai.embeddingApiKey})，留空不变`;
+        }
+      }
+      if (!quietToast) toast(customToast || "AI 增强设置已自动保存");
+      if (!silentRefresh) await refreshAll();
     }
     async function clearAiKey(which) {
       const flag = which === "llm" ? { clearLlmKey: true } : { clearEmbeddingKey: true };
@@ -4455,23 +4917,64 @@
       toast("已清空对应 API Key");
       await refreshAll();
     }
-    async function testAi() {
+    async function testAi(target = "all", triggerBtn = null) {
+      const mode = target === "llm" || target === "embedding" ? target : "all";
       const out = document.getElementById("ai-test-result");
-      out.textContent = "正在测试连通性...";
-      const res = await api("/api/ai/test", {
-        method: "POST",
-        body: JSON.stringify({
-          ai: {
-            llmBaseUrl: document.getElementById("ai-llm-url").value.trim(),
-            llmModel: document.getElementById("ai-llm-model").value.trim(),
-            llmApiKey: document.getElementById("ai-llm-key").value.trim(),
-            embeddingBaseUrl: document.getElementById("ai-emb-url").value.trim(),
-            embeddingModel: document.getElementById("ai-emb-model").value.trim(),
-            embeddingApiKey: document.getElementById("ai-emb-key").value.trim(),
-          },
-        }),
-      });
-      out.textContent = `LLM：${res.llm.ok ? "✔" : "✖"} ${res.llm.detail} (${res.llm.latencyMs}ms) ｜ Embedding：${res.embedding.ok ? "✔" : "✖"} ${res.embedding.detail} (${res.embedding.latencyMs}ms)`;
+      const llmOut = document.getElementById("ai-llm-test-status");
+      const embOut = document.getElementById("ai-emb-test-status");
+      const orgOut = document.getElementById("org-conn-status");
+      const origText = triggerBtn ? triggerBtn.textContent : "";
+      if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = "⏳ 检测中..."; }
+      if (mode === "all" && out) out.textContent = "正在测试连通性...";
+      if (mode !== "embedding" && llmOut) { llmOut.style.color = "var(--muted)"; llmOut.textContent = "检测中..."; }
+      if (mode !== "llm" && embOut) { embOut.style.color = "var(--muted)"; embOut.textContent = "检测中..."; }
+      if (mode !== "embedding" && orgOut) {
+        orgOut.classList.remove("hidden");
+        orgOut.style.color = "var(--muted)";
+        orgOut.textContent = "⏳ 正在检测整理模型连通性...";
+      }
+      try {
+        const res = await api("/api/ai/test", {
+          method: "POST",
+          body: JSON.stringify({
+            target: mode,
+            ai: readAiFormPayload(),
+          }),
+        });
+        if (mode !== "embedding" && res.llm) {
+          const llmText = `${res.llm.ok ? "✔" : "✖"} ${res.llm.detail} (${res.llm.latencyMs}ms)`;
+          if (llmOut) {
+            llmOut.style.color = res.llm.ok ? "var(--teal)" : "var(--rose)";
+            llmOut.textContent = llmText;
+          }
+          if (orgOut) {
+            orgOut.classList.remove("hidden");
+            orgOut.style.color = res.llm.ok ? "var(--teal)" : "var(--rose)";
+            orgOut.textContent = `整理模型连通检测：${llmText}`;
+          }
+          if (mode === "llm") toast(res.llm.ok ? `整理模型连通正常 (${res.llm.latencyMs}ms)` : `整理模型连通失败：${res.llm.detail}`);
+        }
+        if (mode !== "llm" && res.embedding) {
+          const embText = `${res.embedding.ok ? "✔" : "✖"} ${res.embedding.detail} (${res.embedding.latencyMs}ms)`;
+          if (embOut) {
+            embOut.style.color = res.embedding.ok ? "var(--teal)" : "var(--rose)";
+            embOut.textContent = embText;
+          }
+          if (mode === "embedding") toast(res.embedding.ok ? `向量模型连通正常 (${res.embedding.latencyMs}ms)` : `向量模型连通失败：${res.embedding.detail}`);
+        }
+        if (mode === "all" && out) {
+          out.textContent = `LLM：${res.llm.ok ? "✔" : "✖"} ${res.llm.detail} (${res.llm.latencyMs}ms) ｜ Embedding：${res.embedding.ok ? "✔" : "✖"} ${res.embedding.detail} (${res.embedding.latencyMs}ms)`;
+        }
+      } catch (e) {
+        const msg = `✖ 检测失败：${e.message || e}`;
+        if (mode === "all" && out) out.textContent = msg;
+        if (mode !== "embedding" && llmOut) { llmOut.style.color = "var(--rose)"; llmOut.textContent = msg; }
+        if (mode !== "llm" && embOut) { embOut.style.color = "var(--rose)"; embOut.textContent = msg; }
+        if (mode !== "embedding" && orgOut) { orgOut.classList.remove("hidden"); orgOut.style.color = "var(--rose)"; orgOut.textContent = msg; }
+        toast("检测连通性失败：" + (e.message || e));
+      } finally {
+        if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = origText; }
+      }
     }
     async function backfillEmbeddings() {
       toast("正在为活跃记忆生成向量索引...");
