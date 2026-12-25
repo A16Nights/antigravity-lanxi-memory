@@ -1,3 +1,4 @@
+import { getCrossSessionPulse } from "../lib/cross-session-pulse.mjs";
 import path from "node:path";
 import { LanxiEngine } from "../lib/engine.mjs";
 import {
@@ -25,6 +26,14 @@ function extractProjectName(input) {
 }
 
 function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", turnCount = 1 } = {}) {
+  const maxInjectChars = Math.max(
+    200,
+    Number(cfg.maxInjectChars || cfg.autoRecallMaxChars || cfg.recallMaxChars || 2800)
+  );
+  const pulseBlock = getCrossSessionPulse(engine, cfg, { convId, userText });
+  const boundaryMode = cfg.contextBoundaryMode || "neutral";
+  const pulseOnly = () => formatDynamicRecallBlock({ items: [], extHits: [], pulseBlock, maxInjectChars, boundaryMode });
+  if (!cfg.autoRecall) return pulseOnly();
   const dedupTurns = Number(cfg.recallDedupTurns ?? 4);
   const dedupStore = new RecallDedupStore(engine.dataDir);
   if (dedupStore.shouldReset(turnCount, userText)) {
@@ -32,7 +41,7 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
   }
 
   const gate = shouldRunAutoRecall(userText);
-  if (!gate.allow) return null;
+  if (!gate.allow) return pulseOnly();
 
   const cleanedQuery = gate.cleaned || cleanRecallQuery(userText);
   const strictness = cfg.recallStrictness || "strict";
@@ -79,10 +88,6 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
       );
     });
 
-  const maxInjectChars = Math.max(
-    200,
-    Number(cfg.maxInjectChars || cfg.autoRecallMaxChars || cfg.recallMaxChars || 2800)
-  );
   const seenIds = new Set();
   const merged = [];
   // 仅当亲密分类总开关开启、守卫开启且当前用户输入命中自定义亲密规则时，才按需召回 intimate 层
@@ -134,7 +139,8 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
     items: kept,
     extHits,
     maxInjectChars,
-    boundaryMode: cfg.contextBoundaryMode || "neutral",
+    boundaryMode,
+    pulseBlock,
     verbatimTags: cfg.verbatimTags,
   });
 
@@ -168,7 +174,7 @@ function main(input) {
       if (personaState.disabled) {
         return {};
       }
-      if (cfg.autoRecall) {
+      if (cfg.autoRecall || cfg.crossSessionPulse !== false) {
         const block = buildAutoRecallBlock(engine, cfg, userText, extractProjectName(input), {
           convId,
           turnCount: turnState.turnCount,

@@ -1,3 +1,4 @@
+import { recordSessionPulse } from "../lib/cross-session-pulse.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -179,8 +180,8 @@ function maybeAutoIngest(engine, cfg, input) {
   }
 
   const safeUser = redactSecrets(userText).slice(0, 320);
-  const meta = readLastTranscriptMeta(input.transcriptPath, 1200);
-  const rawAssistantSnippet = redactSecrets(meta.snippet);
+  const meta = readLastTranscriptMeta(input.transcriptPath, 12000);
+  const rawAssistantSnippet = redactSecrets(meta.snippet.slice(0, 1200));
 
   // 亲密/私密内容本地守卫：仅当 intimateFeatureEnabled=true 且守卫开启时，命中自定义规则自动完整分流进 intimate 层
   if (cfg.intimateFeatureEnabled === true && cfg.intimateGuardEnabled !== false) {
@@ -189,7 +190,7 @@ function maybeAutoIngest(engine, cfg, input) {
       cfg.intimatePatterns
     );
     if (intimateHit.matched) {
-      const fullMeta = readLastTranscriptMeta(input.transcriptPath, 12000);
+      const fullMeta = meta;
       const fullUser = redactSecrets(userText).slice(0, 12000);
       const fullAssistant = redactSecrets(fullMeta.snippet).trim().slice(0, 12000);
       const { shouldIngest } = engine.shouldIngestAndMark(convId, `intimate:${userText}\n---\n${fullAssistant.slice(0, 240)}`);
@@ -217,6 +218,10 @@ function maybeAutoIngest(engine, cfg, input) {
     }
   }
 
+  // The pulse applies its own full-turn pollution check before the trivial-turn exit.
+  recordSessionPulse(engine.dataDir, cfg, {
+    convId, project: extractProjectName(input), userText, assistantText: meta.snippet,
+  });
   if (userText.length < 12 || TRIVIAL_RE.test(userText)) {
     return false;
   }
@@ -234,7 +239,7 @@ function maybeAutoIngest(engine, cfg, input) {
         if (recentManualSelf) {
           return false;
         }
-        const fullMeta = readLastTranscriptMeta(input.transcriptPath, 12000);
+        const fullMeta = meta;
         const fullUser = redactSecrets(userText).slice(0, 12000);
         const fullAssistant = redactSecrets(fullMeta.snippet).trim().slice(0, 12000);
         const { shouldIngest } = engine.shouldIngestAndMark(convId, `${userText}\n---\n${fullAssistant.slice(0, 240)}`);

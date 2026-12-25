@@ -1514,6 +1514,15 @@
             </select>
           </div>
           <div class="kv-row">
+            <span title="切换会话或明确提及其他会话时，提供近期对话的只读摘要">跨会话切窗速览</span>
+            <span id="tog-pulse" class="toggle-btn" role="switch" tabindex="0" aria-checked="true" onclick="toggleFlag('crossSessionPulse')"></span>
+          </div>
+          <div id="row-pulse" class="kv-row sub-setting" data-parent-label="跨会话切窗速览" style="flex-wrap:wrap;gap:8px">
+            <label>时间窗（小时） <input type="number" id="crossSessionPulseWindowHours" min="1" max="72" style="width:5em" onchange="changePulseNumber(this)"></label>
+            <label>最多会话数 <input type="number" id="crossSessionPulseMaxSessions" min="1" max="6" style="width:4em" onchange="changePulseNumber(this)"></label>
+            <label>字数上限 <input type="number" id="crossSessionPulseMaxChars" min="160" max="1200" style="width:6em" onchange="changePulseNumber(this)"></label>
+          </div>
+          <div class="kv-row">
             <span>跨会话防污染免疫链（拦截拒答/堆栈回显/隔离会话）</span>
             <span id="tog-pollution-guard" class="toggle-btn" role="switch" tabindex="0" aria-checked="true" onclick="toggleFlag('pollutionGuardEnabled')"></span>
           </div>
@@ -2209,6 +2218,12 @@
       if (selBoundary) selBoundary.value = cfg.contextBoundaryMode || "neutral";
       const selDedup = document.getElementById("sel-recall-dedup");
       if (selDedup) selDedup.value = String(cfg.recallDedupTurns ?? 4);
+      setToggle("tog-pulse", cfg.crossSessionPulse !== false);
+      setSubSettingRowState("row-pulse", cfg.crossSessionPulse !== false);
+      for (const [key, fallback] of Object.entries({ crossSessionPulseWindowHours: 4, crossSessionPulseMaxSessions: 3, crossSessionPulseMaxChars: 420 })) {
+        const input = document.getElementById(key);
+        if (document.activeElement !== input) input.value = cfg[key] ?? fallback;
+      }
       setToggle("tog-pollution-guard", cfg.pollutionGuardEnabled !== false);
       setToggle("tog-ingest", !!cfg.autoIngest);
       setToggle("tog-template-filter", cfg.ingestTemplateFilterEnabled !== false);
@@ -4417,7 +4432,7 @@
       el.title = tip;
       el.setAttribute("aria-label", tip);
     }
-    const DEFAULT_TRUE_FLAGS = new Set(["autoSessionStart", "projectBriefing", "pollutionGuardEnabled", "ingestTemplateFilterEnabled", "intimateGuardEnabled"]);
+    const DEFAULT_TRUE_FLAGS = new Set(["crossSessionPulse", "autoSessionStart", "projectBriefing", "pollutionGuardEnabled", "ingestTemplateFilterEnabled", "intimateGuardEnabled"]);
     let recentSessionsCache = [];
     let recentSessionsLoaded = false;
 
@@ -4623,6 +4638,24 @@
       await api("/api/settings", { method: "POST", body: JSON.stringify({ ingestIgnoreTemplates: cur }) });
       toast(`已移除模板规则：${removed}`);
       await refreshAll();
+    }
+    async function changePulseNumber(input) {
+      const defaults = { crossSessionPulseWindowHours: 4, crossSessionPulseMaxSessions: 3, crossSessionPulseMaxChars: 420 };
+      const raw = Number(input.value);
+      if (!String(input.value || "").trim() || !Number.isFinite(raw)) {
+        input.value = overview?.config?.[input.id] ?? defaults[input.id] ?? input.min;
+        return;
+      }
+      const value = Math.max(+input.min, Math.min(+input.max, Math.floor(raw)));
+      input.value = value;
+      try {
+        await api("/api/settings", { method: "POST", body: JSON.stringify({ [input.id]: value }) });
+        overview.config[input.id] = value;
+        toast("切窗速览参数已更新");
+      } catch (e) {
+        input.value = overview?.config?.[input.id] ?? defaults[input.id] ?? input.min;
+        toast("切窗速览更新失败：" + e.message);
+      }
     }
     async function toggleFlag(key) {
       const rawVal = overview?.config?.[key];

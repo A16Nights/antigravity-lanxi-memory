@@ -1,3 +1,4 @@
+import { recordSessionPulse } from "../lib/cross-session-pulse.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -137,6 +138,7 @@ export function createDshAutoIngestor(engine, opts = {}) {
       }
     }
 
+    recordSessionPulse(engine.dataDir, cfg, { convId, userText, assistantText });
     if (userText.length < 12 || TRIVIAL_RE.test(userText)) return { ingested: false, reason: "trivial" };
 
     // 原典保护：完整保留双向原话到 self 层

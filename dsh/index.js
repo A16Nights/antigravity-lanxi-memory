@@ -1,3 +1,4 @@
+import { getCrossSessionPulse } from "../lib/cross-session-pulse.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -129,7 +130,11 @@ export function buildAutoRecallSection(recallResult, { maxChars = 1400 } = {}) {
   if (items.length === 0) return null;
   const body = buildRecallSectionText(items, maxChars);
   if (!body) return null;
-  return { id: SECTION_ID, name: SECTION_ID, title: SECTION_TITLE, text: body, order: -100, interpolate: false, readOnly: true };
+  return makeRecallSection(body);
+}
+
+function makeRecallSection(text) {
+  return { id: SECTION_ID, name: SECTION_ID, title: SECTION_TITLE, text, order: -100, interpolate: false, readOnly: true };
 }
 
 /** 把参考段落附加到 assembly：优先写入 DSH 真实渲染数组 assembly.contexts（带 {{ 转义与只读声明），同时兼容 assembly.sections。 */
@@ -195,26 +200,7 @@ export function createDshLanxiRuntime(config = {}) {
     if (!autoRecall) return payload;
     try {
       const sid = context?.sessionId || context?.session?.id || context?.scope?.id || payload?.sessionId || "";
-      let section;
-      if (kvSafeRecall && sid) {
-        const cached = recallSnapshotBySession.get(sid);
-        if (cached) {
-          // 命中快照：淘汰后重新插入，保持 Map 插入序为 LRU 语义
-          recallSnapshotBySession.delete(sid);
-          recallSnapshotBySession.set(sid, cached);
-          section = cached.section;
-        }
-      }
-      if (!section) {
-        section = await computeRecallSection(payload, context, sid);
-        if (section && kvSafeRecall && sid) {
-          if (recallSnapshotBySession.size >= RECALL_SNAPSHOT_MAX_SESSIONS) {
-            const oldest = recallSnapshotBySession.keys().next().value;
-            if (oldest !== undefined) recallSnapshotBySession.delete(oldest);
-          }
-          recallSnapshotBySession.set(sid, { section, createdAt: Date.now() });
-        }
-      }
+      const section = await computeRecallSection(payload, context, sid);
       if (!section) return payload;
       if (payload && typeof payload === "object" && payload.assembly && typeof payload.assembly === "object") {
         attachRecallToAssembly(payload.assembly, section);
@@ -236,7 +222,7 @@ export function createDshLanxiRuntime(config = {}) {
     }
   }
 
-  /** 实际执行召回计算（KV-Safe 未命中或关闭时调用）。 */
+  /** 每轮检查切窗，仅在快照未命中时重新检索。 */
   async function computeRecallSection(payload, context, sid) {
     try {
       const liveCfg = engine.loadConfig();
@@ -244,6 +230,38 @@ export function createDshLanxiRuntime(config = {}) {
       const maxChars = Math.max(400, Number(liveCfg.autoRecallMaxChars || autoRecallMaxChars || 2000));
       const query = extractUserText(payload) || extractUserText(context) || autoIngestor.getLastUserText(sid);
 
+      // Only cache ordinary recall. Pulse must follow window changes even on snapshot hits.
+      const pulse = liveCfg.crossSessionPulse !== false
+        ? getCrossSessionPulse(engine, liveCfg, { convId: sid, userText: query }) : null;
+      let section;
+      if (kvSafeRecall && sid) {
+        const cached = recallSnapshotBySession.get(sid);
+        if (cached) {
+          // 命中快照：淘汰后重新插入，保持 Map 插入序为 LRU 语义
+          recallSnapshotBySession.delete(sid);
+          recallSnapshotBySession.set(sid, cached);
+          section = cached.section;
+        }
+      }
+      if (!section) {
+        section = await computeBaseRecall(liveCfg, query, limit, maxChars);
+        if (section && kvSafeRecall && sid) {
+          if (recallSnapshotBySession.size >= RECALL_SNAPSHOT_MAX_SESSIONS) {
+            const oldest = recallSnapshotBySession.keys().next().value;
+            if (oldest !== undefined) recallSnapshotBySession.delete(oldest);
+          }
+          recallSnapshotBySession.set(sid, { section, createdAt: Date.now() });
+        }
+      }
+      if (!pulse) return section;
+      const base = section?.text.slice(0, Math.max(0, maxChars - pulse.length - 1)) || "";
+      const text = base ? `${base}\n${pulse}` : pulse.slice(0, maxChars);
+      return section ? { ...section, text } : makeRecallSection(text);
+    } catch { return null; }
+  }
+
+  async function computeBaseRecall(liveCfg, query, limit, maxChars) {
+    try {
       const merged = [];
       const seenIds = new Set();
       const eligible = row => {
