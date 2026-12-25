@@ -1514,13 +1514,40 @@
             </select>
           </div>
           <div class="kv-row">
-            <span title="切换会话或明确提及其他会话时，提供近期对话的只读摘要">跨会话切窗速览</span>
+            <span title="切换会话或明确提及其他会话时，提供近期对话的只读摘要">跨会话切窗速览（切窗首轮自动带出近期其他会话核心）</span>
             <span id="tog-pulse" class="toggle-btn" role="switch" tabindex="0" aria-checked="true" onclick="toggleFlag('crossSessionPulse')"></span>
           </div>
-          <div id="row-pulse" class="kv-row sub-setting" data-parent-label="跨会话切窗速览" style="flex-wrap:wrap;gap:8px">
-            <label>时间窗（小时） <input type="number" id="crossSessionPulseWindowHours" min="1" max="72" style="width:5em" onchange="changePulseNumber(this)"></label>
-            <label>最多会话数 <input type="number" id="crossSessionPulseMaxSessions" min="1" max="6" style="width:4em" onchange="changePulseNumber(this)"></label>
-            <label>字数上限 <input type="number" id="crossSessionPulseMaxChars" min="160" max="1200" style="width:6em" onchange="changePulseNumber(this)"></label>
+          <div id="row-pulse-window" class="kv-row sub-setting" data-parent-label="跨会话切窗速览">
+            <span>切窗速览有效时间窗</span>
+            <select id="crossSessionPulseWindowHours" style="width:auto;" onchange="changePulseNumber(this)">
+              <option value="1">最近 1 小时</option>
+              <option value="2">最近 2 小时</option>
+              <option value="4">最近 4 小时（推荐）</option>
+              <option value="8">最近 8 小时</option>
+              <option value="12">最近 12 小时</option>
+              <option value="24">最近 24 小时</option>
+              <option value="72">最近 72 小时</option>
+            </select>
+          </div>
+          <div id="row-pulse-sessions" class="kv-row sub-setting" data-parent-label="跨会话切窗速览">
+            <span>最多展示其他会话数</span>
+            <select id="crossSessionPulseMaxSessions" style="width:auto;" onchange="changePulseNumber(this)">
+              <option value="1">最多 1 个会话</option>
+              <option value="2">最多 2 个会话</option>
+              <option value="3">最多 3 个会话（推荐）</option>
+              <option value="4">最多 4 个会话</option>
+              <option value="6">最多 6 个会话</option>
+            </select>
+          </div>
+          <div id="row-pulse-chars" class="kv-row sub-setting" data-parent-label="跨会话切窗速览">
+            <span>切窗速览字数预算上限</span>
+            <select id="crossSessionPulseMaxChars" style="width:auto;" onchange="changePulseNumber(this)">
+              <option value="240">240 字（极省上下文）</option>
+              <option value="420">420 字（默认推荐）</option>
+              <option value="600">600 字（均衡）</option>
+              <option value="800">800 字（较详尽）</option>
+              <option value="1200">1200 字（最大预算）</option>
+            </select>
           </div>
           <div class="kv-row">
             <span>跨会话防污染免疫链（拦截拒答/堆栈回显/隔离会话）</span>
@@ -2219,10 +2246,22 @@
       const selDedup = document.getElementById("sel-recall-dedup");
       if (selDedup) selDedup.value = String(cfg.recallDedupTurns ?? 4);
       setToggle("tog-pulse", cfg.crossSessionPulse !== false);
-      setSubSettingRowState("row-pulse", cfg.crossSessionPulse !== false);
-      for (const [key, fallback] of Object.entries({ crossSessionPulseWindowHours: 4, crossSessionPulseMaxSessions: 3, crossSessionPulseMaxChars: 420 })) {
-        const input = document.getElementById(key);
-        if (document.activeElement !== input) input.value = cfg[key] ?? fallback;
+      const pulseUnits = {
+        crossSessionPulseWindowHours: { fallback: 4, unit: " 小时（自定义）" },
+        crossSessionPulseMaxSessions: { fallback: 3, unit: " 个会话（自定义）" },
+        crossSessionPulseMaxChars: { fallback: 420, unit: " 字（自定义）" },
+      };
+      for (const [key, meta] of Object.entries(pulseUnits)) {
+        const sel = document.getElementById(key);
+        if (!sel) continue;
+        const val = String(cfg[key] ?? meta.fallback);
+        if (![...sel.options].some((o) => o.value === val)) {
+          const opt = document.createElement("option");
+          opt.value = val;
+          opt.textContent = `${val}${meta.unit}`;
+          sel.appendChild(opt);
+        }
+        sel.value = val;
       }
       setToggle("tog-pollution-guard", cfg.pollutionGuardEnabled !== false);
       setToggle("tog-ingest", !!cfg.autoIngest);
@@ -3515,6 +3554,7 @@
     function syncDependentSettingsUi(cfg = {}) {
       const sessionStartOn = cfg.autoSessionStart !== false;
       const autoRecallOn = Boolean(cfg.autoRecall);
+      const pulseOn = cfg.crossSessionPulse !== false;
       const autoIngestOn = Boolean(cfg.autoIngest);
       const templateFilterOn = cfg.ingestTemplateFilterEnabled !== false;
       const autoOrgOn = Boolean(cfg.autoOrganize);
@@ -3522,6 +3562,9 @@
       setSubSettingRowState("row-briefing", sessionStartOn);
       setSubSettingRowState("row-strictness", autoRecallOn);
       setSubSettingRowState("row-recall-dedup", autoRecallOn);
+      setSubSettingRowState("row-pulse-window", pulseOn);
+      setSubSettingRowState("row-pulse-sessions", pulseOn);
+      setSubSettingRowState("row-pulse-chars", pulseOn);
       setSubSettingRowState("row-ignored-sessions", autoIngestOn);
       setSubSettingRowState("row-template-filter", autoIngestOn);
       setSubSettingRowState("row-template-rules", autoIngestOn && templateFilterOn);
@@ -4639,21 +4682,26 @@
       toast(`已移除模板规则：${removed}`);
       await refreshAll();
     }
-    async function changePulseNumber(input) {
-      const defaults = { crossSessionPulseWindowHours: 4, crossSessionPulseMaxSessions: 3, crossSessionPulseMaxChars: 420 };
-      const raw = Number(input.value);
-      if (!String(input.value || "").trim() || !Number.isFinite(raw)) {
-        input.value = overview?.config?.[input.id] ?? defaults[input.id] ?? input.min;
+    async function changePulseNumber(el) {
+      const bounds = {
+        crossSessionPulseWindowHours: [1, 72, 4],
+        crossSessionPulseMaxSessions: [1, 6, 3],
+        crossSessionPulseMaxChars: [160, 1200, 420],
+      };
+      const [min, max, fallback] = bounds[el.id] || [1, 1200, 4];
+      const raw = Number(el.value);
+      if (!Number.isFinite(raw)) {
+        el.value = String(overview?.config?.[el.id] ?? fallback);
         return;
       }
-      const value = Math.max(+input.min, Math.min(+input.max, Math.floor(raw)));
-      input.value = value;
+      const value = Math.max(min, Math.min(max, Math.floor(raw)));
+      el.value = String(value);
       try {
-        await api("/api/settings", { method: "POST", body: JSON.stringify({ [input.id]: value }) });
-        overview.config[input.id] = value;
+        await api("/api/settings", { method: "POST", body: JSON.stringify({ [el.id]: value }) });
+        overview.config[el.id] = value;
         toast("切窗速览参数已更新");
       } catch (e) {
-        input.value = overview?.config?.[input.id] ?? defaults[input.id] ?? input.min;
+        el.value = String(overview?.config?.[el.id] ?? fallback);
         toast("切窗速览更新失败：" + e.message);
       }
     }
