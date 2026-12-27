@@ -53,6 +53,7 @@ const TOOLS = [
       required: ["query"],
       properties: {
         query: { type: "string", description: "中文或英文检索关键词" },
+        phoneticNames: { type: "boolean", description: "默认关闭。仅在用户需要按拼音姓名查中文记录时开启，需同时有话题且普通查询为空。同音只作弱线索，请核对原文和身份，建议同时传 includeEvidence: true" },
         assist: { type: "boolean", description: "默认开启本地偏好线索和中英词表。recallHint 仅供回看原文。传 false 可关闭，literal 和手动 alternatives 自动优先" },
         alternatives: { type: "array", items: { type: "string", minLength: 2, maxLength: 96 }, maxItems: 2, description: "本次查询可补充 1–2 个别名或译法，如 dry run。只做本地检索，不写入记忆，不能与 literal 同用" },
         literal: { type: "boolean", description: "按原文精确查找 1–128 个字符，区分大小写并保留内部空格。扫描完整正文、标题、别名、标签及外部切片。跳过图谱扩展和向量" },
@@ -82,6 +83,7 @@ const TOOLS = [
         range: { type: "array", items: { type: "integer", minimum: 0 }, minItems: 2, maxItems: 2, description: "仅取正文 [起点,终点) UTF-16 偏移，最多 4096，可直接传 previewRange" },
         padding: { type: "integer", minimum: 0, maximum: 1024, description: "可选，按 range 读取时前后各多取的字符数，正文合计最多 4096" },
         ifHash: { type: "string", description: "可传召回的 contentHash，对照索引和磁盘核实原文，正文已变更时拒绝按旧位置读取" },
+        userTrail: { type: "string", enum: ["before", "after"], description: "仅在核对用户说过什么时传。配合 neighborWindow 1–3，邻接上下文仅列指定方向内的用户片段，可能不完整。中心记录照常读取。请复查主语、后续改口与有效期" },
         neighborWindow: { type: "integer", minimum: 0, maximum: 3, description: "可选，前后各取 0–3 条同会话同项目的有效摘要，不展开私密内容，默认 0" }
       }
     }
@@ -310,7 +312,7 @@ async function executeTool(name, args) {
     case "cg_recall":
       return runRecallTool(engine, args, recallDedupCache);
     case "cg_read": {
-      const node = engine.readMemory(args.id, { neighborWindow: args.neighborWindow, range: args.range, ifHash: args.ifHash, padding: args.padding });
+      const node = engine.readMemory(args.id, { neighborWindow: args.neighborWindow, userTrail: args.userTrail, range: args.range, ifHash: args.ifHash, padding: args.padding });
       if (!node) throw new Error(`未找到记忆节点: ${args.id}`);
       return node;
     }
