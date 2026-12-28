@@ -1,3 +1,4 @@
+import { formatCleanIngestText, capIngestText, prepareTurn, skippedTurn } from "../lib/ingest-text.mjs";
 import { captureShortDecision, resolveOwnerLabel } from "../lib/user-trail.mjs";
 import { recordSessionPulse } from "../lib/cross-session-pulse.mjs";
 import fs from "node:fs";
@@ -6,7 +7,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { redactSecrets as redactSecretsBase, resolveAiCredentials } from "../lib/ai-client.mjs";
 import { countPendingEpisodic } from "../lib/organizer.mjs";
-import { detectPollution, isSessionQuarantined, matchesIgnoreTemplate, sanitizeIngestSnippet } from "../lib/pollution-guard.mjs";
+import { detectPollution, isSessionQuarantined, matchesIgnoreTemplate } from "../lib/pollution-guard.mjs";
 import { detectIntimateContent } from "../lib/intimate-guard.mjs";
 import { COOLDOWN_MS, STALE_LOCK_MS, isInOrganizeCooldown, isPidAlive } from "../hooks/auto-organize-worker.mjs";
 
@@ -80,27 +81,6 @@ export function maybeSpawnAutoKnowledgeAudit(engine, cfg) {
   } catch { return false; }
 }
 
-function formatCleanIngestText(rawText, maxChars = 0) {
-  const cleaned = String(rawText || "")
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .filter((line) => {
-      const t = line.trim();
-      if (/^at\s+(?:async\s+)?[\w$.<>]+\s+\([^)]+:\d+:\d+\)/.test(t)) return false;
-      if (/^FullyQualifiedErrorId\s*:/i.test(t)) return false;
-      if (/^CategoryInfo\s*:/i.test(t)) return false;
-      return true;
-    })
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-  const cap = Number.isFinite(Number(maxChars)) && Number(maxChars) > 0
-    ? Math.min(60000, Math.max(200, Math.floor(Number(maxChars))))
-    : 60000;
-  if (cleaned.length <= cap) return cleaned;
-  return `${cleaned.slice(0, cap - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…`;
-}
-
 function buildVerbatimBody(userText, assistantText, cfg) {
   const owner = resolveOwnerLabel(cfg);
   const u = cfg.verbatimUserLabel || `${owner}原话（完整保留）`;
@@ -135,13 +115,14 @@ export function createDshAutoIngestor(engine, opts = {}) {
 
     const ignoreTemplates = Array.isArray(cfg.ingestIgnoreTemplates) ? cfg.ingestIgnoreTemplates : [];
     if (cfg.ingestTemplateFilterEnabled !== false && ignoreTemplates.length > 0 && matchesIgnoreTemplate(userText, ignoreTemplates).matched) {
+      engine.sqliteStore.interruptIngestSequence(convId);
       return { ingested: false, reason: "template" };
     }
 
     const ownerLabel = resolveOwnerLabel(cfg);
     const ingestLimit = Number.isFinite(Number(cfg.autoIngestMaxChars)) ? Math.floor(Number(cfg.autoIngestMaxChars)) : 0;
-    const safeUser = redactSecrets(userText).slice(0, 60000);
-    const rawAssistant = redactSecrets(assistantText || "").trim().slice(0, 60000);
+    const safeUser = capIngestText(redactSecrets(userText));
+    const rawAssistant = capIngestText(redactSecrets(assistantText || "").trim());
     const combined = `${safeUser}\n${rawAssistant}`;
 
     // 亲密内容：完整保留双向原话进 intimate 层，不触发外部整理
@@ -165,8 +146,10 @@ export function createDshAutoIngestor(engine, opts = {}) {
 
     recordSessionPulse(engine.dataDir, cfg, { convId, userText, assistantText });
     const short = userText.length < 12;
-    if (TRIVIAL_RE.test(userText) || (short &&
+    const trivial = TRIVIAL_RE.test(userText);
+    if (trivial || (short &&
         !captureShortDecision(engine, cfg, convId, "", userText, assistantText))) {
+      skippedTurn(engine, convId, userText, rawAssistant, trivial);
       return { ingested: false, reason: "trivial" };
     }
 
@@ -191,24 +174,34 @@ export function createDshAutoIngestor(engine, opts = {}) {
 
     // 常规：防污染 + 按配置保留全文或摘要，进入 episodic 层
     const pollutionGuard = cfg.pollutionGuardEnabled !== false;
-    const snippet = ingestLimit > 0 && ingestLimit <= 400
-      ? (pollutionGuard ? sanitizeIngestSnippet(rawAssistant, ingestLimit) : formatCleanIngestText(rawAssistant, ingestLimit))
-      : formatCleanIngestText(rawAssistant, ingestLimit);
+    const snippet = formatCleanIngestText(rawAssistant, ingestLimit, {
+      assistant: true, guard: pollutionGuard,
+    });
     if (pollutionGuard) {
-      if (rawAssistant && detectPollution(rawAssistant, { sessionId: convId, quarantinedSessions }).polluted) return { ingested: false, reason: "polluted" };
-      if (!rawAssistant && detectPollution(safeUser, { sessionId: convId, quarantinedSessions }).polluted) return { ingested: false, reason: "polluted" };
+      if (rawAssistant && detectPollution(rawAssistant, { sessionId: convId, quarantinedSessions }).polluted) {
+        engine.sqliteStore.interruptIngestSequence(convId);
+        return { ingested: false, reason: "polluted" };
+      }
+      if (!rawAssistant && detectPollution(safeUser, { sessionId: convId, quarantinedSessions }).polluted) {
+        engine.sqliteStore.interruptIngestSequence(convId);
+        return { ingested: false, reason: "polluted" };
+      }
     }
-    const { shouldIngest } = engine.shouldIngestAndMark(convId, safeUser);
+    const safeUserBody = formatCleanIngestText(safeUser, ingestLimit);
+    const body = !short && snippet
+      ? `**${ownerLabel}问题**：${safeUserBody}\n\n**回应摘要**：${snippet}`
+      : `**${ownerLabel}记录**：${safeUserBody}`;
+    const { shouldIngest, decisionGap } = prepareTurn(engine, convId, safeUser, body, rawAssistant);
     if (!shouldIngest) return { ingested: false, reason: "duplicate" };
 
-    const safeUserBody = formatCleanIngestText(safeUser, ingestLimit);
     engine.writeMemory({
       layer: "episodic",
       title: shortTitle(safeUser, 56),
-      content: !short && snippet ? `**${ownerLabel}问题**：${safeUserBody}\n\n**回应摘要**：${snippet}` : `**${ownerLabel}记录**：${safeUserBody}`,
+      content: body,
       importance: 0.45, confidence: 0.65,
       session_id: convId, source_ref: convId, role: "user",
       source: "auto-ingest",
+      decisionGap,
       tags: ["auto-ingest", "dsh", ...(short ? ["short-decision"] : [])],
     });
 

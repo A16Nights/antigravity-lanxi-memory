@@ -1,5 +1,6 @@
 import { getCrossSessionPulse } from "../lib/cross-session-pulse.mjs";
-import { formatLocalDateStamp } from "../lib/date-recall.mjs";
+import { automaticHistory, historyPlan, sessionChoice, sessionChoiceQuestion } from "../lib/recall-history.mjs";
+import { formatLocalDateStamp, parseTemporalCue } from "../lib/date-recall.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -115,6 +116,7 @@ function buildRecallSectionText(items, maxChars) {
     const abs = String((it.previewLines && it.preview) || it.abstract || it.preview || "").replace(/\s+/g, " ").trim();
     const line = `- ${layer}${title}${abs}${id ? ` (#${id})` : ""}`.trim();
     if (used + line.length > maxChars) {
+      if (it.historyQuote) continue;
       // 极小预算下仍至少给出首条（硬截断），避免有结果却无输出
       if (lines.length === 0) lines.push(line.slice(0, Math.max(1, maxChars)));
       break;
@@ -232,6 +234,15 @@ export function createDshLanxiRuntime(config = {}) {
       const maxChars = Math.max(400, Number(liveCfg.autoRecallMaxChars || autoRecallMaxChars || 2000));
       const query = extractUserText(payload) || extractUserText(context) || autoIngestor.getLastUserText(sid);
 
+      // A retrospective lookup belongs to this turn only. Keep the KV-safe
+      // snapshot untouched and do not prepend unrelated permanent anchors.
+      if (sessionChoiceQuestion(query)) {
+        return buildAutoRecallSection(sessionChoice(engine,liveCfg,sid).slice(0,limit),{maxChars});
+      }
+      const cue = parseTemporalCue(query);
+      const date = cue?.recordWindow;
+      const history = historyPlan(query,cue);
+      if (date || history) return computeBaseRecall(liveCfg,query,limit,maxChars,true,history);
       // Only cache ordinary recall. Pulse must follow window changes even on snapshot hits.
       const pulse = liveCfg.crossSessionPulse !== false
         ? getCrossSessionPulse(engine, liveCfg, { convId: sid, userText: query }) : null;
@@ -262,7 +273,7 @@ export function createDshLanxiRuntime(config = {}) {
     } catch { return null; }
   }
 
-  async function computeBaseRecall(liveCfg, query, limit, maxChars) {
+  async function computeBaseRecall(liveCfg, query, limit, maxChars, focused=false, history=null) {
     try {
       const merged = [];
       const seenIds = new Set();
@@ -274,7 +285,7 @@ export function createDshLanxiRuntime(config = {}) {
           (!row.previewLines || !detectPollution(row.preview, opts).polluted);
       };
       // 1) 固定附带核心高重要度规则/锚点节点（structural / anchor / self，确保长期约定跨会话常驻）
-      try {
+      if (!focused) try {
         const now = Date.now() / 1000;
         const anchors = engine.db.prepare(`
           SELECT id, layer, title, abstract, created_at, tags_json, extra_json, session_id FROM nodes
@@ -290,9 +301,10 @@ export function createDshLanxiRuntime(config = {}) {
       // 2) 按当前话题做本地召回，过采样避免私密标签或隔离会话被过滤后造成 Top-K 空洞。
       if (query) {
         const fetchLimit = Math.min(24, Math.max(limit * 2, limit + 4));
-        const result = await engine.recall({ query, limit: fetchLimit, layers: VALID_LAYERS.filter(l => l !== "intimate"),
+        const result = await engine.recall({ query, historyLookup:history, limit: fetchLimit, layers: VALID_LAYERS.filter(l => l !== "intimate"),
           skipProjection: true, touch: false });
-        const list = Array.isArray(result) ? result : (result?.memories || []);
+        let list = Array.isArray(result) ? result : (result?.memories || []);
+        if (history) list=automaticHistory(engine,history,list,{cfg:liveCfg});
         let added = 0;
         for (const it of list) {
           if (!eligible(it)) continue;

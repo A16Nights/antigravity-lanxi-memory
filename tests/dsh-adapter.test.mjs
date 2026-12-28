@@ -23,7 +23,9 @@ function tmpDir(prefix) {
 }
 
 function rm(dir) {
-  fs.rmSync(dir, { recursive: true, force: true });
+  // Windows can release SQLite handles shortly after the sidecar exits.
+  // Match the governance suite's bounded cleanup, without swallowing errors.
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
 }
 
 function isProcessAlive(pid) {

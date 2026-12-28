@@ -33,7 +33,7 @@
 > **核心记忆与召回能力一览（100% 本地零依赖 · 纯 Markdown + SQLite FTS5）**
 > - **跨会话无缝衔接**：支持跨窗口切换首轮自动速览近期动态，点名项目或话题时自动聚焦目标会话，也支持自然语言单轮拒引（「只看当前窗口」），同会话零额外上下文开销。[切窗聚焦说明](docs/pulse-focus.md)
 > - **跨语言检索、隐含偏好与自然时间直查**：中英日常短句与简繁互查（含按需加载的 197 KiB 离线英文关联表）、按次开启英文拼音查中文姓名（`phoneticNames: true`）、隐含个人偏好与实际选择召回；支持直接用「昨天 / 前天 / 上周三 / 12月20号 / 上个月」按日期桶找回旧记忆，自动召回条目统一附带 `[YYYY-MM-DD]` 静态日期戳。[跨语言使用说明](docs/recall-assist.md) · [拼音检索说明](docs/recall-sounds.md) · [本地词表与许可](docs/language-data.md)
-> - **用户决策追踪、防误覆盖与来源校验**：自动拦截疑问、提案、临时例外与跨环境表述对长期规则的误覆盖；`cg_read` 支持定向回看邻近用户原话（`userTrail`）以及 `trace: "decision" | "sources"` 追查选择/改口演变（完整保留 `A → B → A`）、指定时点有效版本与磁盘引文漂移；潮汐星海同步提供「记忆详情 → 追踪」视图与可选短句补记开关。[决策与来源追踪](docs/decision-trace.md) · [定向用户片段](docs/user-trail.md)
+> - **用户决策追踪、防误覆盖与来源校验**：自动拦截疑问、提案、临时例外与跨环境表述对长期规则的误覆盖；`cg_read` 支持定向回看邻近用户原话（`userTrail`）以及 `trace: "decision" | "sources"` 追查选择/改口演变（完整保留 `A → B → A`）、指定时点有效版本与磁盘引文漂移；潮汐星海同步提供「记忆详情 → 追踪」视图与可选短句补记开关。[决策与来源追踪](docs/decision-trace.md) · [定向用户片段](docs/user-trail.md) · [找回当时的选择和原话](docs/recall-history.md)
 > - **精准低噪检索、证据链与规则排期**：纯本地多子查询 RRF 融合、原文精确查找（`literal: true`）、严格项目限定（`strictProject: true`）、按段校验读取（`range` + `ifHash`）、四级证据充分度评估（`NONE / WEAK / PARTIAL / SUFFICIENT`），以及规则预约生效与撤销预览。[完整检索与排期说明](docs/pre-release.md)
 
 > [!NOTE]

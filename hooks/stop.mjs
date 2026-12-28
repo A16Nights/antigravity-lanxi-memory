@@ -1,3 +1,4 @@
+import { formatCleanIngestText, capIngestText, prepareTurn, skippedTurn } from "../lib/ingest-text.mjs";
 import { captureShortDecision, resolveOwnerLabel } from "../lib/user-trail.mjs";
 import { recordSessionPulse } from "../lib/cross-session-pulse.mjs";
 import fs from "node:fs";
@@ -12,7 +13,6 @@ import {
   detectPollution,
   isSessionQuarantined,
   matchesIgnoreTemplate,
-  sanitizeIngestSnippet,
 } from "../lib/pollution-guard.mjs";
 import { detectIntimateContent } from "../lib/intimate-guard.mjs";
 import {
@@ -120,32 +120,12 @@ function redactSecrets(text) {
     .replace(/\bBearer\s+[A-Za-z0-9._-]{12,}\b/gi, "Bearer [REDACTED_TOKEN]");
 }
 
-function formatCleanIngestText(rawText, maxChars = 0) {
-  const cleaned = String(rawText || "")
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .filter((line) => {
-      const t = line.trim();
-      if (/^at\s+(?:async\s+)?[\w$.<>]+\s+\([^)]+:\d+:\d+\)/.test(t)) return false;
-      if (/^FullyQualifiedErrorId\s*:/i.test(t)) return false;
-      if (/^CategoryInfo\s*:/i.test(t)) return false;
-      return true;
-    })
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-  const cap = Number.isFinite(Number(maxChars)) && Number(maxChars) > 0
-    ? Math.min(60000, Math.max(200, Math.floor(Number(maxChars))))
-    : 60000;
-  if (cleaned.length <= cap) return cleaned;
-  return `${cleaned.slice(0, cap - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…`;
-}
-
 function readLastTranscriptMeta(transcriptPath, maxChars = 60000) {
   if (!transcriptPath || !fs.existsSync(transcriptPath)) return { snippet: "", stepIndex: null };
   try {
     const stat = fs.statSync(transcriptPath);
-    const readSize = Math.min(stat.size, 128 * 1024);
+    // A retained 60k CJK answer can exceed 128 KiB in a single JSON line.
+    const readSize = Math.min(stat.size, 320 * 1024);
     const fd = fs.openSync(transcriptPath, "r");
     const buf = Buffer.alloc(readSize);
     fs.readSync(fd, buf, 0, readSize, Math.max(0, stat.size - readSize));
@@ -161,11 +141,11 @@ function readLastTranscriptMeta(transcriptPath, maxChars = 60000) {
           stepIndex = obj.step_index;
         }
         if (obj.source === "MODEL" && obj.content && String(obj.content).trim()) {
-          const content = String(obj.content).trim().slice(0, maxChars);
+          const content = capIngestText(String(obj.content).trim(), maxChars);
           const hasToolCalls = Array.isArray(obj.tool_calls) && obj.tool_calls.length > 0;
           // 优先保留"无工具调用"的最终回应；若全部模型条目均带 tool_calls，则回退到任一非空内容
           if (!snippet && !hasToolCalls) {
-            // 保留原始换行，交给 sanitizeIngestSnippet 逐行剥离堆栈后再折叠与截断
+            // 保留原始换行，清理堆栈后再按配置控制长度
             snippet = content;
           }
           if (!fallbackSnippet) fallbackSnippet = content;
@@ -198,6 +178,7 @@ function maybeAutoIngest(engine, cfg, input) {
   const templateFilterOn = cfg.ingestTemplateFilterEnabled !== false;
   const ignoreTemplates = Array.isArray(cfg.ingestIgnoreTemplates) ? cfg.ingestIgnoreTemplates : [];
   if (templateFilterOn && ignoreTemplates.length > 0 && matchesIgnoreTemplate(userText, ignoreTemplates).matched) {
+    engine.sqliteStore.interruptIngestSequence(convId);
     return false;
   }
 
@@ -207,12 +188,11 @@ function maybeAutoIngest(engine, cfg, input) {
   const safeUser = formatCleanIngestText(redactSecrets(userText), ingestLimit);
   const meta = readLastTranscriptMeta(input.transcriptPath, 60000);
   const rawAssistantFull = redactSecrets(meta.snippet).trim();
-  const rawAssistantSnippet = rawAssistantFull.slice(0, 1200);
 
   // 亲密/私密内容本地守卫：仅当 intimateFeatureEnabled=true 且守卫开启时，命中自定义规则自动完整分流进 intimate 层
   if (cfg.intimateFeatureEnabled === true && cfg.intimateGuardEnabled !== false) {
     const intimateHit = detectIntimateContent(
-      `${userText}\n${rawAssistantSnippet}`,
+      `${userText.slice(0,60000)}\n${rawAssistantFull}`,
       cfg.intimatePatterns
     );
     if (intimateHit.matched) {
@@ -249,15 +229,17 @@ function maybeAutoIngest(engine, cfg, input) {
     convId, project: extractProjectName(input), userText, assistantText: meta.snippet,
   });
   const short = userText.length < 12;
-  if (TRIVIAL_RE.test(userText) || (short &&
+  const trivial = TRIVIAL_RE.test(userText);
+  if (trivial || (short &&
       !captureShortDecision(engine, cfg, convId, extractProjectName(input), userText, meta.snippet))) {
+    skippedTurn(engine, convId, userText, meta.snippet, trivial);
     return false;
   }
 
   // 可配置的"原典保护"：完整保留本轮用户原话与回应原文（self 层），若近期已有手动精筛写入则自动让位
   if (cfg.verbatimProtectionEnabled !== false && Array.isArray(cfg.verbatimPatterns) && cfg.verbatimPatterns.length > 0 && userText.length >= 24) {
-    if (!/```/.test(userText + "\n" + rawAssistantSnippet)) {
-      const verbatimMatched = matchesIgnoreTemplate(userText + "\n" + rawAssistantSnippet, cfg.verbatimPatterns).matched;
+    if (!/```/.test(userText + "\n" + rawAssistantFull)) {
+      const verbatimMatched = matchesIgnoreTemplate(userText + "\n" + rawAssistantFull, cfg.verbatimPatterns).matched;
       if (verbatimMatched) {
         const recentManualSelf = engine.db
           .prepare(
@@ -296,23 +278,20 @@ function maybeAutoIngest(engine, cfg, input) {
       }
     }
   }
-  const assistantSnippet = ingestLimit > 0 && ingestLimit <= 400
-    ? (pollutionGuard ? sanitizeIngestSnippet(rawAssistantFull, ingestLimit) : formatCleanIngestText(rawAssistantFull, ingestLimit))
-    : formatCleanIngestText(rawAssistantFull, ingestLimit);
+  const assistantSnippet = formatCleanIngestText(rawAssistantFull, ingestLimit, {
+    assistant: true, guard: pollutionGuard,
+  });
 
   // 先做防污染校验，再标记 shouldIngestAndMark；避免首轮报错被拦截后，用户重试同问题时正常回复被误吞
   if (pollutionGuard) {
-    if (rawAssistantSnippet && detectPollution(rawAssistantSnippet, { sessionId: convId, quarantinedSessions }).polluted) {
+    if (rawAssistantFull && detectPollution(rawAssistantFull, { sessionId: convId, quarantinedSessions }).polluted) {
+      engine.sqliteStore.interruptIngestSequence(convId);
       return false;
     }
     if (!assistantSnippet && detectPollution(safeUser, { sessionId: convId, quarantinedSessions }).polluted) {
+      engine.sqliteStore.interruptIngestSequence(convId);
       return false;
     }
-  }
-
-  const { shouldIngest } = engine.shouldIngestAndMark(convId, userText);
-  if (!shouldIngest) {
-    return false;
   }
 
   const sourceRef = meta.stepIndex !== null ? `${convId}#${meta.stepIndex}` : convId;
@@ -320,6 +299,8 @@ function maybeAutoIngest(engine, cfg, input) {
   const body = !short && assistantSnippet
     ? `**${ownerLabel}问题**：${safeUser}\n\n**回应摘要**：${assistantSnippet}`
     : `**${ownerLabel}记录**：${safeUser}`;
+  const { shouldIngest, decisionGap } = prepareTurn(engine, convId, userText, body, rawAssistantFull);
+  if (!shouldIngest) return false;
 
   engine.writeMemory({
     layer: "episodic",
@@ -332,6 +313,7 @@ function maybeAutoIngest(engine, cfg, input) {
     source_ref: sourceRef,
     role: "user",
     source: "auto-ingest",
+    decisionGap,
     tags: ["auto-ingest", "antigravity", ...(short ? ["short-decision"] : [])],
   });
   return true;

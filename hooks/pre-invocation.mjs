@@ -8,6 +8,7 @@ import {
   isPersonaMemoryDisabled,
 } from "../lib/recall-filter.mjs";
 import { formatDynamicRecallBlock } from "../lib/kv-inject.mjs";
+import { automaticHistory, historyPlan, sessionChoice, sessionChoiceQuestion } from "../lib/recall-history.mjs";
 import { parseTemporalCue } from "../lib/date-recall.mjs";
 import { detectPollution, RecallDedupStore } from "../lib/pollution-guard.mjs";
 import { detectIntimateContent, isIntimateProtectedRow } from "../lib/intimate-guard.mjs";
@@ -31,7 +32,11 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
     200,
     Number(cfg.maxInjectChars || cfg.autoRecallMaxChars || cfg.recallMaxChars || 2800)
   );
-  const pulseBlock = getCrossSessionPulse(engine, cfg, { convId, userText });
+  const rawTemporalCue = parseTemporalCue(userText);
+  const sessionOnly = sessionChoiceQuestion(userText);
+  const history = historyPlan(userText,rawTemporalCue);
+  const focused = rawTemporalCue?.recordWindow || history || sessionOnly;
+  const pulseBlock = focused ? "" : getCrossSessionPulse(engine, cfg, { convId, userText });
   const boundaryMode = cfg.contextBoundaryMode || "neutral";
   const pulseOnly = () => formatDynamicRecallBlock({ items: [], extHits: [], pulseBlock, maxInjectChars, boundaryMode });
   if (!cfg.autoRecall) return pulseOnly();
@@ -42,11 +47,11 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
   }
 
   const gate = shouldRunAutoRecall(userText);
-  if (!gate.allow) return pulseOnly();
+  if (!gate.allow && !sessionOnly) return pulseOnly();
 
   let cleanedQuery = gate.cleaned || cleanRecallQuery(userText);
-  const rawTemporalCue = parseTemporalCue(userText);
-  if (rawTemporalCue && !parseTemporalCue(cleanedQuery)) {
+  if (rawTemporalCue?.recordWindow) cleanedQuery = userText;
+  else if (rawTemporalCue && !parseTemporalCue(cleanedQuery)) {
     cleanedQuery = `${rawTemporalCue.matched} ${cleanedQuery}`.trim();
   }
   const strictness = cfg.recallStrictness || "strict";
@@ -61,7 +66,8 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
       ? Math.min(30, window + excludeIds.size + 4)
       : window;
 
-  const hits = engine.recall({
+  let hits = sessionOnly ? sessionChoice(engine,cfg,convId,project||"",excludeIds) : engine.recall({
+    historyLookup:history,
     query: cleanedQuery,
     layers: ["structural", "knowledge", "episodic", "goals", "unresolved"],
     project,
@@ -74,7 +80,9 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
     skipProjection: true,
   });
 
-  const idHits = engine
+  if (history) hits=automaticHistory(engine,history,hits,{cfg,project,excludeIds});
+
+  const idHits = focused ? [] : engine
     .recall({
       query: cleanedQuery,
       layers: ["anchor", "self"],
@@ -100,7 +108,7 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
     cfg.intimateFeatureEnabled === true &&
     cfg.intimateGuardEnabled !== false &&
     detectIntimateContent(userText, cfg.intimatePatterns).matched;
-  if (allowIntimateRecall) {
+  if (!focused && allowIntimateRecall) {
     const intimateHits = engine.recall({
       query: cleanedQuery,
       layers: ["intimate"],
@@ -133,7 +141,7 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
   });
 
   // Also search incremental-synced external knowledge sources (if configured)
-  const rawExtHits = engine.searchExternalKnowledge(cleanedQuery, { project, limit: 2 });
+  const rawExtHits = focused ? [] : engine.searchExternalKnowledge(cleanedQuery, { project, limit: 2 });
   const extHits = pollutionGuard
     ? (Array.isArray(rawExtHits) ? rawExtHits : []).filter(
         (h) => !detectPollution(String(h?.preview || h?.abstract || ""), { title: h?.title || "" }).polluted
