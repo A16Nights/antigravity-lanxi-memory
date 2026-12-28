@@ -1,4 +1,4 @@
-import { captureShortDecision } from "../lib/user-trail.mjs";
+import { captureShortDecision, resolveOwnerLabel } from "../lib/user-trail.mjs";
 import { recordSessionPulse } from "../lib/cross-session-pulse.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -120,7 +120,22 @@ function redactSecrets(text) {
     .replace(/\bBearer\s+[A-Za-z0-9._-]{12,}\b/gi, "Bearer [REDACTED_TOKEN]");
 }
 
-function readLastTranscriptMeta(transcriptPath, maxChars = 1200) {
+function formatCleanIngestText(rawText, maxChars = 0) {
+  const cleaned = String(rawText || "")
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .filter((line) => !/^\s+at\s+\S+\s*\(.*:\d+:\d+\)/.test(line))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  const cap = Number.isFinite(Number(maxChars)) && Number(maxChars) > 0
+    ? Math.min(60000, Math.max(200, Math.floor(Number(maxChars))))
+    : 60000;
+  if (cleaned.length <= cap) return cleaned;
+  return `${cleaned.slice(0, cap - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…`;
+}
+
+function readLastTranscriptMeta(transcriptPath, maxChars = 60000) {
   if (!transcriptPath || !fs.existsSync(transcriptPath)) return { snippet: "", stepIndex: null };
   try {
     const stat = fs.statSync(transcriptPath);
@@ -180,9 +195,13 @@ function maybeAutoIngest(engine, cfg, input) {
     return false;
   }
 
-  const safeUser = redactSecrets(userText).slice(0, 320);
-  const meta = readLastTranscriptMeta(input.transcriptPath, 12000);
-  const rawAssistantSnippet = redactSecrets(meta.snippet.slice(0, 1200));
+  const ownerLabel = resolveOwnerLabel(cfg);
+  const ingestLimit = Number.isFinite(Number(cfg.autoIngestMaxChars)) ? Math.floor(Number(cfg.autoIngestMaxChars)) : 0;
+  const safeUserTitle = redactSecrets(userText).replace(/\s+/g, " ").trim().slice(0, 320);
+  const safeUser = formatCleanIngestText(redactSecrets(userText), ingestLimit);
+  const meta = readLastTranscriptMeta(input.transcriptPath, 60000);
+  const rawAssistantFull = redactSecrets(meta.snippet).trim();
+  const rawAssistantSnippet = rawAssistantFull.slice(0, 1200);
 
   // 亲密/私密内容本地守卫：仅当 intimateFeatureEnabled=true 且守卫开启时，命中自定义规则自动完整分流进 intimate 层
   if (cfg.intimateFeatureEnabled === true && cfg.intimateGuardEnabled !== false) {
@@ -192,18 +211,18 @@ function maybeAutoIngest(engine, cfg, input) {
     );
     if (intimateHit.matched) {
       const fullMeta = meta;
-      const fullUser = redactSecrets(userText).slice(0, 12000);
-      const fullAssistant = redactSecrets(fullMeta.snippet).trim().slice(0, 12000);
+      const fullUser = redactSecrets(userText).slice(0, 60000);
+      const fullAssistant = redactSecrets(fullMeta.snippet).trim().slice(0, 60000);
       const { shouldIngest } = engine.shouldIngestAndMark(convId, `intimate:${userText}\n---\n${fullAssistant.slice(0, 240)}`);
       if (!shouldIngest) return false;
-      const userLabel = cfg.verbatimUserLabel || "用户原话（完整保留）";
+      const userLabel = cfg.verbatimUserLabel || `${ownerLabel}原话（完整保留）`;
       const assistantLabel = cfg.verbatimAssistantLabel || "回应原话（完整保留）";
       const intimateBody = fullAssistant
         ? `**${userLabel}**：\n${fullUser}\n\n**${assistantLabel}**：\n${fullAssistant}`
         : `**${userLabel}**：\n${fullUser}`;
       engine.writeMemory({
         layer: "intimate",
-        title: `私密原典 · ${safeUser.replace(/\s+/g, " ").slice(0, 48)}`,
+        title: `私密原典 · ${safeUserTitle.slice(0, 48)}`,
         content: intimateBody,
         importance: 0.85,
         confidence: 0.95,
@@ -243,11 +262,11 @@ function maybeAutoIngest(engine, cfg, input) {
           return false;
         }
         const fullMeta = meta;
-        const fullUser = redactSecrets(userText).slice(0, 12000);
-        const fullAssistant = redactSecrets(fullMeta.snippet).trim().slice(0, 12000);
+        const fullUser = redactSecrets(userText).slice(0, 60000);
+        const fullAssistant = redactSecrets(fullMeta.snippet).trim().slice(0, 60000);
         const { shouldIngest } = engine.shouldIngestAndMark(convId, `${userText}\n---\n${fullAssistant.slice(0, 240)}`);
         if (!shouldIngest) return false;
-        const userLabel = cfg.verbatimUserLabel || "用户原话（完整保留）";
+        const userLabel = cfg.verbatimUserLabel || `${ownerLabel}原话（完整保留）`;
         const assistantLabel = cfg.verbatimAssistantLabel || "回应原话（完整保留）";
         const titlePrefix = cfg.verbatimTitlePrefix || "原典记录";
         const verbatimBody = fullAssistant
@@ -255,7 +274,7 @@ function maybeAutoIngest(engine, cfg, input) {
           : `**${userLabel}**：\n${fullUser}`;
         engine.writeMemory({
           layer: "self",
-          title: `${titlePrefix} · ${safeUser.replace(/\s+/g, " ").slice(0, 48)}`,
+          title: `${titlePrefix} · ${safeUserTitle.slice(0, 48)}`,
           content: verbatimBody,
           importance: 0.88,
           confidence: 0.95,
@@ -271,9 +290,9 @@ function maybeAutoIngest(engine, cfg, input) {
       }
     }
   }
-  const assistantSnippet = pollutionGuard
-    ? sanitizeIngestSnippet(rawAssistantSnippet, 400)
-    : rawAssistantSnippet.replace(/\s+/g, " ").trim().slice(0, 400);
+  const assistantSnippet = ingestLimit > 0 && ingestLimit <= 400
+    ? (pollutionGuard ? sanitizeIngestSnippet(rawAssistantFull, ingestLimit) : formatCleanIngestText(rawAssistantFull, ingestLimit))
+    : formatCleanIngestText(rawAssistantFull, ingestLimit);
 
   // 先做防污染校验，再标记 shouldIngestAndMark；避免首轮报错被拦截后，用户重试同问题时正常回复被误吞
   if (pollutionGuard) {
@@ -291,10 +310,10 @@ function maybeAutoIngest(engine, cfg, input) {
   }
 
   const sourceRef = meta.stepIndex !== null ? `${convId}#${meta.stepIndex}` : convId;
-  const title = safeUser.replace(/\s+/g, " ").slice(0, 56);
+  const title = safeUserTitle.slice(0, 56);
   const body = !short && assistantSnippet
-    ? `**用户问题**：${safeUser}\n\n**回应摘要**：${assistantSnippet}`
-    : `**用户记录**：${safeUser}`;
+    ? `**${ownerLabel}问题**：${safeUser}\n\n**回应摘要**：${assistantSnippet}`
+    : `**${ownerLabel}记录**：${safeUser}`;
 
   engine.writeMemory({
     layer: "episodic",

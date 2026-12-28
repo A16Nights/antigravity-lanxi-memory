@@ -1578,6 +1578,20 @@
             <span>自动情景沉淀（Stop Hook）</span>
             <span id="tog-ingest" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" onclick="toggleFlag('autoIngest')"></span>
           </div>
+          <div id="row-ingest-max-chars" class="kv-row sub-setting" data-parent-label="自动情景沉淀（Stop Hook）">
+            <span>单条保留长度<span class="muted" style="display:block;font-size:11px">默认完整保留对话正文与换行排版；可按需切换为截断档位。</span></span>
+            <select id="sel-ingest-max-chars" style="width:auto;" onchange="changeIngestMaxChars(this)">
+              <option value="0">完整保留（默认）</option>
+              <option value="12000">12000 字（超长）</option>
+              <option value="4000">4000 字（详尽）</option>
+              <option value="1600">1600 字（标准）</option>
+              <option value="400">400 字（精简）</option>
+            </select>
+          </div>
+          <div id="row-owner-label" class="kv-row sub-setting" data-parent-label="自动情景沉淀（Stop Hook）">
+            <span>对我的称呼<span class="muted" style="display:block;font-size:11px">用于自动沉淀与原典记录的称呼前缀，留空默认显示为「用户」。</span></span>
+            <input id="inp-owner-label" type="text" maxlength="24" placeholder="留空默认为「用户」" style="width:168px;" oninput="scheduleSaveOwnerLabel(this)" onblur="flushOwnerLabel(this)" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" />
+          </div>
           <div id="row-short-decisions" class="kv-row sub-setting" data-parent-label="自动情景沉淀（Stop Hook）">
             <span id="label-short-decisions">记录简短选择与改口<span class="muted" style="display:block;font-size:11px">默认关闭。近 30 分钟同会话有上文时，补记“改回蓝色”等短句，只存用户段。</span></span>
             <button type="button" id="tog-short-decisions" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" aria-labelledby="label-short-decisions" onclick="toggleFlag('captureShortDecisions')"></button>
@@ -2304,6 +2318,21 @@
       }
       setToggle("tog-pollution-guard", cfg.pollutionGuardEnabled !== false);
       setToggle("tog-ingest", !!cfg.autoIngest);
+      const selIngestMax = document.getElementById("sel-ingest-max-chars");
+      if (selIngestMax) {
+        const curMax = String(Number.isFinite(Number(cfg.autoIngestMaxChars)) ? Math.floor(Number(cfg.autoIngestMaxChars)) : 0);
+        if (![...selIngestMax.options].some((o) => o.value === curMax)) {
+          const opt = document.createElement("option");
+          opt.value = curMax;
+          opt.textContent = curMax === "0" ? "完整保留（默认）" : `${curMax} 字`;
+          selIngestMax.appendChild(opt);
+        }
+        selIngestMax.value = curMax;
+      }
+      const inpOwner = document.getElementById("inp-owner-label");
+      if (inpOwner && document.activeElement !== inpOwner) {
+        inpOwner.value = typeof cfg.ownerLabel === "string" ? cfg.ownerLabel : "";
+      }
       setToggle("tog-short-decisions", cfg.captureShortDecisions === true);
       setToggle("tog-template-filter", cfg.ingestTemplateFilterEnabled !== false);
       setToggle("tog-intimate-feature", cfg.intimateFeatureEnabled === true);
@@ -3605,6 +3634,8 @@
       setSubSettingRowState("row-pulse-window", pulseOn);
       setSubSettingRowState("row-pulse-sessions", pulseOn);
       setSubSettingRowState("row-pulse-chars", pulseOn);
+      setSubSettingRowState("row-ingest-max-chars", autoIngestOn);
+      setSubSettingRowState("row-owner-label", autoIngestOn);
       setSubSettingRowState("row-short-decisions", autoIngestOn);
       setSubSettingRowState("row-ignored-sessions", autoIngestOn);
       setSubSettingRowState("row-template-filter", autoIngestOn);
@@ -4722,6 +4753,46 @@
       await api("/api/settings", { method: "POST", body: JSON.stringify({ ingestIgnoreTemplates: cur }) });
       toast(`已移除模板规则：${removed}`);
       await refreshAll();
+    }
+    async function changeIngestMaxChars(el) {
+      const raw = Number(el.value);
+      const value = Number.isFinite(raw) ? (raw <= 0 ? 0 : Math.min(60000, Math.max(200, Math.floor(raw)))) : 0;
+      el.value = String(value);
+      try {
+        await api("/api/settings", { method: "POST", body: JSON.stringify({ autoIngestMaxChars: value }) });
+        if (overview?.config) overview.config.autoIngestMaxChars = value;
+        toast(value === 0 ? "已切换为完整保留" : `已设为最多保留 ${value} 字`);
+      } catch (e) {
+        el.value = String(overview?.config?.autoIngestMaxChars ?? 0);
+        toast("更新保留长度失败：" + e.message);
+      }
+    }
+    let ownerLabelSaveTimer = null;
+    async function saveOwnerLabelValue(el) {
+      const cleaned = String(el.value || "").replace(/[\x00-\x1f\x7f*:：\r\n]+/g, "").trim().slice(0, 24);
+      const prev = typeof overview?.config?.ownerLabel === "string" ? overview.config.ownerLabel : "";
+      if (cleaned === prev) return;
+      try {
+        await api("/api/settings", { method: "POST", body: JSON.stringify({ ownerLabel: cleaned }) });
+        if (overview?.config) overview.config.ownerLabel = cleaned;
+        toast(cleaned ? `称呼已更新为「${cleaned}」` : "已恢复默认称呼「用户」");
+      } catch (e) {
+        toast("保存称呼失败：" + e.message);
+      }
+    }
+    function scheduleSaveOwnerLabel(el) {
+      if (ownerLabelSaveTimer) clearTimeout(ownerLabelSaveTimer);
+      ownerLabelSaveTimer = setTimeout(() => {
+        ownerLabelSaveTimer = null;
+        saveOwnerLabelValue(el);
+      }, 450);
+    }
+    function flushOwnerLabel(el) {
+      if (ownerLabelSaveTimer) {
+        clearTimeout(ownerLabelSaveTimer);
+        ownerLabelSaveTimer = null;
+      }
+      saveOwnerLabelValue(el);
     }
     async function changePulseNumber(el) {
       const bounds = {

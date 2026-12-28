@@ -1,4 +1,4 @@
-import { captureShortDecision } from "../lib/user-trail.mjs";
+import { captureShortDecision, resolveOwnerLabel } from "../lib/user-trail.mjs";
 import { recordSessionPulse } from "../lib/cross-session-pulse.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -80,8 +80,24 @@ export function maybeSpawnAutoKnowledgeAudit(engine, cfg) {
   } catch { return false; }
 }
 
+function formatCleanIngestText(rawText, maxChars = 0) {
+  const cleaned = String(rawText || "")
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .filter((line) => !/^\s+at\s+\S+\s*\(.*:\d+:\d+\)/.test(line))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  const cap = Number.isFinite(Number(maxChars)) && Number(maxChars) > 0
+    ? Math.min(60000, Math.max(200, Math.floor(Number(maxChars))))
+    : 60000;
+  if (cleaned.length <= cap) return cleaned;
+  return `${cleaned.slice(0, cap - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…`;
+}
+
 function buildVerbatimBody(userText, assistantText, cfg) {
-  const u = cfg.verbatimUserLabel || "用户原话（完整保留）";
+  const owner = resolveOwnerLabel(cfg);
+  const u = cfg.verbatimUserLabel || `${owner}原话（完整保留）`;
   const a = cfg.verbatimAssistantLabel || "回应原话（完整保留）";
   return assistantText ? `**${u}**：\n${userText}\n\n**${a}**：\n${assistantText}` : `**${u}**：\n${userText}`;
 }
@@ -116,8 +132,10 @@ export function createDshAutoIngestor(engine, opts = {}) {
       return { ingested: false, reason: "template" };
     }
 
-    const safeUser = redactSecrets(userText).slice(0, 12000);
-    const rawAssistant = redactSecrets(assistantText || "").trim().slice(0, 12000);
+    const ownerLabel = resolveOwnerLabel(cfg);
+    const ingestLimit = Number.isFinite(Number(cfg.autoIngestMaxChars)) ? Math.floor(Number(cfg.autoIngestMaxChars)) : 0;
+    const safeUser = redactSecrets(userText).slice(0, 60000);
+    const rawAssistant = redactSecrets(assistantText || "").trim().slice(0, 60000);
     const combined = `${safeUser}\n${rawAssistant}`;
 
     // 亲密内容：完整保留双向原话进 intimate 层，不触发外部整理
@@ -165,11 +183,11 @@ export function createDshAutoIngestor(engine, opts = {}) {
       }
     }
 
-    // 常规：防污染 + 摘要化，进入 episodic 层
+    // 常规：防污染 + 按配置保留全文或摘要，进入 episodic 层
     const pollutionGuard = cfg.pollutionGuardEnabled !== false;
-    const snippet = pollutionGuard
-      ? sanitizeIngestSnippet(rawAssistant, 400)
-      : rawAssistant.replace(/\s+/g, " ").trim().slice(0, 400);
+    const snippet = ingestLimit > 0 && ingestLimit <= 400
+      ? (pollutionGuard ? sanitizeIngestSnippet(rawAssistant, ingestLimit) : formatCleanIngestText(rawAssistant, ingestLimit))
+      : formatCleanIngestText(rawAssistant, ingestLimit);
     if (pollutionGuard) {
       if (rawAssistant && detectPollution(rawAssistant, { sessionId: convId, quarantinedSessions }).polluted) return { ingested: false, reason: "polluted" };
       if (!rawAssistant && detectPollution(safeUser, { sessionId: convId, quarantinedSessions }).polluted) return { ingested: false, reason: "polluted" };
@@ -177,11 +195,11 @@ export function createDshAutoIngestor(engine, opts = {}) {
     const { shouldIngest } = engine.shouldIngestAndMark(convId, safeUser);
     if (!shouldIngest) return { ingested: false, reason: "duplicate" };
 
-    const safeUserShort = safeUser.slice(0, 320);
+    const safeUserBody = formatCleanIngestText(safeUser, ingestLimit);
     engine.writeMemory({
       layer: "episodic",
-      title: shortTitle(safeUserShort, 56),
-      content: !short && snippet ? `**用户问题**：${safeUserShort}\n\n**回应摘要**：${snippet}` : `**用户记录**：${safeUserShort}`,
+      title: shortTitle(safeUser, 56),
+      content: !short && snippet ? `**${ownerLabel}问题**：${safeUserBody}\n\n**回应摘要**：${snippet}` : `**${ownerLabel}记录**：${safeUserBody}`,
       importance: 0.45, confidence: 0.65,
       session_id: convId, source_ref: convId, role: "user",
       source: "auto-ingest",
