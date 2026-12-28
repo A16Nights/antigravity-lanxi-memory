@@ -30,10 +30,11 @@
 **蓝汐（Lanxi）** 是一款主要为 **Google Antigravity** 打造的纯本地长期记忆与认知图谱插件，同时也为 **DeepSeek Harness（DSH）** 提供了专门的独立适配支持（物理隔离数据目录、每轮自动收录与亲密/原典分流、独立星空 2.0 服务及左右侧栏原生入口）。它将「人类可读的五层纯 Markdown 真源文档（Vault）」与「幂律 / 指数潮汐遗忘曲线」深度融合：核心架构约定与长期目标永久锚定不衰减，日常情景随时间自然退潮、被频繁检索或强化则涨潮晋升，所有归档均保留完整原文件，**绝不静默丢弃任何记忆**。
 
 > [!TIP]
-> **v2.12.0 新增能力 · 日常跨语言短句、隐含个人偏好泛化与轻量关联表**
-> - **日常中英短句与简繁互查**：试着用 `cg_recall` 问 `Where is my umbrella?` 查找中文「雨傘/雨伞」原话，或用中文反查英文；覆盖常见词形、数量单位、简繁字形与操作方向/否定状态区分（自动过滤虚词干扰），单次查询可传 `assist: false` 关闭辅助。[使用示例与限制](docs/recall-assist.md) · [本地词表来源和许可](docs/language-data.md)
-> - **隐含偏好、实际选择与可选英文关联表**：问「哪种鞋适合我」能召回脚宽、磨脚等使用经历，也能识别多轮对话中你实际选定的选项；默认附带约 197 KiB 按需加载的离线英文关联表（移除 `lib/recall-links.txt` 即可无缝降级）。遇到 `context`、`translation`、`via: "draft"` 等线索时请用 `cg_read` 核对原文与归属。
-> - **原文精确查找、按段核对与规则预约**：原样查报错、路径或命令时用 `literal: true`；只查单一项目时传 `project` + `strictProject: true`；先用 `maxChars: 1600` 取片段，再按 `previewRange` 与 `contentHash` 定点核对原文；潮汐星海支持展开命中上下文、查看待生效记忆和预览撤销排期。[v2.10.0 增强与升级说明](docs/pre-release.md) · [第一阶段对照实验](docs/lightweight-recall.md)
+> **核心记忆与召回能力一览（100% 本地零依赖 · 纯 Markdown + SQLite FTS5）**
+> - **跨会话无缝衔接**：支持跨窗口切换首轮自动速览近期动态，点名项目或话题时自动聚焦目标会话，也支持自然语言单轮拒引（「只看当前窗口」），同会话零额外上下文开销。[切窗聚焦说明](docs/pulse-focus.md)
+> - **跨语言检索、隐含偏好与自然时间直查**：中英日常短句与简繁互查（含按需加载的 197 KiB 离线英文关联表）、按次开启英文拼音查中文姓名（`phoneticNames: true`）、隐含个人偏好与实际选择召回；支持直接用「昨天 / 前天 / 上周三 / 12月20号 / 上个月」按日期桶找回旧记忆，自动召回条目统一附带 `[YYYY-MM-DD]` 静态日期戳。[跨语言使用说明](docs/recall-assist.md) · [拼音检索说明](docs/recall-sounds.md) · [本地词表与许可](docs/language-data.md)
+> - **用户决策追踪、防误覆盖与来源校验**：自动拦截疑问、提案、临时例外与跨环境表述对长期规则的误覆盖；`cg_read` 支持定向回看邻近用户原话（`userTrail`）以及 `trace: "decision" | "sources"` 追查选择/改口演变（完整保留 `A → B → A`）、指定时点有效版本与磁盘引文漂移；潮汐星海同步提供「记忆详情 → 追踪」视图与可选短句补记开关。[决策与来源追踪](docs/decision-trace.md) · [定向用户片段](docs/user-trail.md)
+> - **精准低噪检索、证据链与规则排期**：纯本地多子查询 RRF 融合、原文精确查找（`literal: true`）、严格项目限定（`strictProject: true`）、按段校验读取（`range` + `ifHash`）、四级证据充分度评估（`NONE / WEAK / PARTIAL / SUFFICIENT`），以及规则预约生效与撤销预览。[完整检索与排期说明](docs/pre-release.md)
 
 > [!NOTE]
 > **使用前说明（关于配置与全自动整理）**
@@ -61,13 +62,6 @@
 </td>
 </tr>
 </table>
-
-> [!IMPORTANT]
-> **v2.9.0 更新亮点（检索精度与证据链升级 · 零表结构变更 & 100% 向后兼容）**
-> - **🧠 纯本地查询拆解 & 多子查询 RRF**：`cg_recall` 在本机为常规复合提问拆出至多 2 条互补子查询，对明确的中文三项同属性比较可拆出 3 条。使用 FTS5 + RRF 融合并去重；同时对既无词法也无向量命中的纯图谱 1 跳邻居做温和抑权，防止无关远亲反客为主。
-> - **📄 外部知识源连续聚类 & ±1 邻居窗口 & 跨文档覆盖**：`external-sources` 自动合并同文档连续命中切片，主动 `cg_recall` 默认开启 `±1` 邻居窗口拼出完整上下文（`PreInvocation` 自动注入仍保持 `neighborWindow: 0` 零额外 Token 膨胀）；识别「所有/全部/汇总/对比」等覆盖意图或指定 `coverageMode: "diverse"` 时优先跨文档/跨项目均匀覆盖。
-> - **🔍 通道溯源、四级证据充分度评估 & MCP 20 秒防重缓存**：每条记忆附加 `matchedChannels`；支持 `includeEvidence: true` 返回校准后的 `NONE / WEAK / PARTIAL / SUFFICIENT` 证据评级（遇冲突/存疑自动降级）；MCP 进程内短窗防重避免重复刷高 `access_count` 与重复调 Embedding，任意写操作立即失效缓存；DSH 适配层同步支持。
-> - **v2.5~v2.8 底座能力持续保留**：本机资源活地图（Local Atlas / `cg_atlas`）、DSH 独立双侧栏与 KV-Safe 自动召回快照锁、可选私密原典分区（`intimate`）与防污染拒答守卫。
 
 <h2 id="features">
 <picture>
@@ -105,23 +99,22 @@
 - **🌌 潮汐星海（交互式 Canvas 星图）**：同心轨道潮汐星图（内圈永久锚点 → 中圈结构/知识 → 外圈情景/待决），支持鼠标拖拽平移、滚轮缩放、悬停高亮关联边、点击查看节点详情与可视化建边。
 - **📜 记忆流 & 🎯 锚点与目标**：支持按层级、项目（Project）、关键词与保留度筛选，面板内直接新建、编辑、强化、晋升、建边或归档记忆节点。
 - **⚙ 潮汐维护台**：潮汐水位分布条、待晋升/待归档候选队列、批量重要度确认（`set_importance`）、手动合并凝结、索引重建及外部 Markdown / Obsidian Vault 只读导入。
-- **🗺️ 资源地图（Local Atlas，v2.5.0）**：统一管理自有代码项目、Antigravity 插件（自动检出源码与已装版本漂移）及本机常用资料目录与本地服务，支持自定义增删分类、路径体检、隐藏/恢复与自动同步至 `structural` 活地图节点。
-- **🛡️ Starfield 2.0 三大可视化治理工作台（v2.1.0，零依赖零构建原生 ESM）**：
+- **🗺️ 资源地图（Local Atlas）**：统一管理自有代码项目、Antigravity 插件（自动检出源码与已装版本漂移）及本机常用资料目录与本地服务，支持自定义增删分类、路径体检、隐藏/恢复与自动同步至 `structural` 活地图节点。
+- **🛡️ Starfield 2.0 可视化治理工作台（零依赖原生 ESM）**：
   - **⚖ 双向冲突裁决台**：顶栏红点徽章联动星海画布玫瑰红 `contradicts` 边脉冲高亮；A/B 双栏安全纯文本对比正文、标签、时态区间与多重冲突计数，支持一键「保留左侧 / 保留右侧（`supersede`）」或「忽略（`dismiss`）」，裁决后提供 9 秒「快捷撤销」Toast 直连原子回滚。
   - **🕒 批次事务时光机**：完整追踪 `archive / supersede / merge / delete` 历史事务批次，支持按动作类型与「仅显示未回滚」筛选、全局未回滚徽章、变更前快照展开预览、无弹窗 6 秒二次确认单批回滚与幂等 `409` 防护。
-  - **🔬 4 路 RRF 召回透视镜 & `asOf` 双时态切片**：只读调试（强制 `touch: false`，绝不污染节点访问计数），可视化展示 FTS5 BM25 / 图谱 1-Hop / 潮汐时近性 / 语义向量四色堆叠贡献条、单路秩次与 `sqlite-vec` 降级状态；支持 `asOf` 历史时间切片、`includeHistorical` 幽灵节点透视与一键星海定位。
+  - **🔬 4 路 RRF 召回透视镜 & 详情追踪**：只读调试（强制 `touch: false`）可视化展示 FTS5 BM25 / 图谱 1-Hop / 潮汐时近性 / 语义向量四色贡献条与 `asOf` 历史切片；详情页内置「追踪」页签，直观查看用户选择与改口轨迹、版本有效期与磁盘引文核验。
 
-### 5. 可选 AI 语义增强（默认关闭，100% 离线可用）
+### 5. 双时态演化、可回滚治理与可选 AI 语义增强（默认离线可用）
 - 不配置任何 API Key 即可 100% 本地离线完整运行；
-- **ENV 优先密钥解析与脱敏（v2.0.0）**：支持 `ai.apiKeyEnv` 自定义环境变量 > `LANXI_LLM_API_KEY` / `LANXI_EMBEDDING_API_KEY` > `LANXI_API_KEY` > `OPENAI_API_KEY`（仅 OpenAI 域名生效，不透传给第三方网关）> 磁盘 `config.json`；POSIX 启动自动自检并收紧存量配置至 `0600`，所有对外响应与报错全链路 `redactConfig`/`redactSecrets` 脱敏；
-- **v2.0.0 双时态演化、可回滚治理与可插拔向量后端**：
-  - **SQLite Schema v4 零丢数迁移**：沿用 Unix 秒级 `REAL` 时间戳，新增 `superseded_by` 与 `mutation_journal` 事务日志表；旧版本打开新库自动触发 `PRAGMA query_only = ON` 防损库保护。
-  - **双时态冲突演化**：零 LLM 成本初筛 `supersedes` / `contradicts` / `refines`，被取代旧事实默认退出召回，`cg_recall` 支持 `includeHistorical` 与 `asOf` 时间旅行查询，并输出结构化 `rrfDebug` 诊断协议。
-  - **可回滚事务日志与冲突裁决**：破坏性操作（`archive` / `supersede` / `delete` / `merge`）自动记写前快照，MCP 提供 `cg_rollback` 与 `cg_resolve_conflict`，并在 `v2.1.0` 提供完整 Starfield 2.0 可视化治理工作台。
-  - **零强依赖 `VectorBackend`**：默认零依赖 `js-rerank`（Top-200 候选池余弦重排 + 空向量库预检零无效请求），支持显式配置 `vectorBackend: "sqlite-vec"` 动态加载，缺失或异常时无感降级回 `js-rerank`。
-  - **苍蓝套件可选适配器（`adapters.azureSuite.mode`）**：支持 `"auto" | "on" | "off"`（默认 `"auto"`，环境变量 `LANXI_AZURE_SUITE` 可覆盖），空 `HOME` 独立用户零报错静默跳过，套件老用户无感联动。
-- **核心检索与 AI 增强底座（持续保留）**：内置零依赖 CJK + 代码标识符分词（Node 22 原生 `Intl.Segmenter("zh")` + 2-gram）、四路 RRF 融合、L0/L1/L2 渐进加载与 KV-Safe 确定性注入；接入 OpenAI 兼容接口后可选解锁候选集向量语义重排与 AI 情景智能凝结（`episodic` → `knowledge`）。
-- **v1.6 → v2.0 升级指引**：直接覆盖升级即可，首次启动会在单个事务内自动完成 Schema v3 → v4 原地迁移并保留全部 Markdown 真源（建议升级前先备份 `~/.gemini/lanxi-memory/index.sqlite`）；注意 **Sidecar API 已移除 `?token=` URL 鉴权**，外部脚本直调需改用 `x-sidecar-token` / `x-codeium-sidecar-token` 请求头且写操作校验同源 `Origin`；若同时配置了环境变量与磁盘 Key，环境变量将优先生效。
+- **ENV 优先密钥解析与安全鉴权**：支持 `ai.apiKeyEnv` 自定义环境变量 > `LANXI_LLM_API_KEY` / `LANXI_EMBEDDING_API_KEY` > `LANXI_API_KEY` > `OPENAI_API_KEY`（仅 OpenAI 域名生效，不透传第三方网关）> 磁盘 `config.json`；Sidecar 写操作强制校验请求头 Token 与同源 `Origin`，所有对外响应与报错全链路 `redactConfig`/`redactSecrets` 脱敏；
+- **双时态演化与可回滚事务日志**：
+  - **SQLite Schema v4 + 稀疏会话部分索引**：保留 Unix 秒级 `REAL` 时间戳与 `mutation_journal` 事务日志，新增会话时间部分索引大幅加速相邻对话读取；旧版本打开新库自动触发 `PRAGMA query_only = ON` 防损库保护。
+  - **双时态冲突演化与防误覆盖**：零 LLM 成本初筛 `supersedes` / `contradicts` / `refines`，自动拦截疑问、提案、临时例外与跨环境误覆盖；`cg_recall` 支持 `includeHistorical` 与 `asOf` 时间旅行查询并输出结构化 `rrfDebug` 诊断。
+  - **可回滚事务与冲突裁决**：破坏性操作（`archive` / `supersede` / `delete` / `merge`）自动记写前快照，配合 `cg_rollback`、`cg_resolve_conflict` 与星海治理台实现一键回溯。
+  - **零强依赖 `VectorBackend`**：默认零依赖 `js-rerank`（Top-200 候选池余弦重排 + 空向量库预检零无效请求），支持显式配置 `vectorBackend: "sqlite-vec"` 动态加载，异常时无感降级。
+  - **苍蓝套件可选适配器（`adapters.azureSuite.mode`）**：支持 `"auto" | "on" | "off"`（默认 `"auto"`，环境变量 `LANXI_AZURE_SUITE` 可覆盖），独立用户零报错静默跳过，套件用户无感联动。
+- **核心检索与可选 AI 增强底座**：内置零依赖 CJK + 代码标识符分词（Node 22 原生 `Intl.Segmenter("zh")` + 2-gram）、多子查询 RRF 融合、外部知识连续聚类与 `±1` 邻居窗口、L0/L1/L2 渐进加载与 KV-Safe 确定性注入；接入 OpenAI 兼容接口后可选解锁候选集向量语义重排与 AI 情景智能凝结（`episodic` → `knowledge`）。
 
 ### 6. 外部知识目录增量同步、项目活地图、溯源回滚、断点防重与跨工具 MCP 共享
 - **📚 外部知识目录增量同步 FTS5**：支持在维护台绑定本地经验文档或笔记目录（只读），按文件修改时间与哈希自动增量切块同步进 FTS5 索引，绝不修改原文件；对话召回时自动匹配外部知识切片。
@@ -133,7 +126,7 @@
 ### 7. 苍蓝统一视觉与交互体系
 - **Neko Glass 毛玻璃界面 & 苍蓝主题色调中心**：深色/浅色切换、自定义毛玻璃下拉框（`AzureSelect`）与确认弹窗、6 套官方配色预设 + 自定义双色 + 4 个自定义栏位跨插件同步、左侧栏快捷入口开关、独立浏览器全屏 `Web UI` 与 GitHub Release 在线更新检查。
 
-### 8. 可选私密原典分区（`intimate`）使用指南（v2.4.0，默认关闭）
+### 8. 可选私密原典分区（`intimate`）使用指南（默认关闭）
 如果你希望把部分私人情感、私密日记或不宜发给第三方模型的对话单独隔离保存，可以在维护台手动开启 `intimate` 分区（开源仓库默认关闭且**不包含任何内置词表**）：
 
 - **如何开启与关闭**：
@@ -297,7 +290,7 @@ $env:LANXI_STANDALONE="1"; $env:LANXI_DATA_DIR="<目录>"; $env:PORT="39772"; no
 | 工具名 | 作用 |
 | --- | --- |
 | `cg_write` | 写入记忆。可用 `valid_from` 和 `supersedes` 指定新规则生效时点和旧节点 |
-| `cg_recall` | 按项目、关键词和时点检索，支持 `strictProject`、`assist`、`literal`、`alternatives`、`maxChars`、`coverageMode` 与 `includeEvidence` |
+| `cg_recall` | 按项目、关键词、自然时间表达和时点检索，支持 `strictProject`、`assist`、`phoneticNames`、`literal`、`alternatives`、`maxChars`、`coverageMode` 与 `includeEvidence` |
 | `cg_read` | 按 ID 取全文和关系，或用 `range`、`padding`、`ifHash` 核实片段。`neighborWindow` 与 [`userTrail`](docs/user-trail.md) 核对邻近发言。另用 [`trace`](docs/decision-trace.md) 追查选择与改口、版本有效期和原始依据 |
 | `cg_update` | 修改节点。`addAliases` 可追加别名，`aliases` 用于整体替换 |
 | `cg_forget` | 显式将节点归档移入 `vault/archive/`（保留完整文件，绝不静默物理删除） |

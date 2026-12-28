@@ -30,10 +30,11 @@
 **Lanxi Memory** is a local-first long-term memory and cognitive graph plugin built primarily for **Google Antigravity**, with dedicated standalone support for **DeepSeek Harness (DSH)** (isolated data directory, per-turn auto-ingest & intimate/verbatim routing, standalone Starfield 2.0 workbench, and native left/right sidebar entries). It blends a human-readable 5-layer Markdown vault with power-law / exponential tidal forgetting curves: core anchors and long-term goals never decay, episodic events ebb naturally unless reinforced by recall, and every archive keeps full Markdown files—**never silently deleting memories**.
 
 > [!TIP]
-> **What's New in v2.12.0 · Everyday Cross-Language Recall, Implicit Personal Context & Lightweight Association Table**
-> - **Everyday English–Chinese & Simplified/Traditional lookup**: Try `Where is my umbrella?` in `cg_recall` to surface Chinese notes (`雨伞` / `雨傘`), or query English notes in Chinese—covering inflections, quantities/units, script variants, and negation/action polarity while filtering English function-word noise. Pass `assist: false` to opt out per call. [Examples and limits](docs/recall-assist.md) · [Local data sources and licenses](docs/language-data.md)
-> - **Implicit preferences, user choices & optional 197 KiB association table**: Asking about shoes can surface past experiences with blisters, and multi-turn follow-up choices are distinguished from assistant options, drafts, and third-party stories. Ships with an on-demand 197 KiB offline English association table (omit `lib/recall-links.txt` to fall back cleanly); always verify original wording with `cg_read` for `context`, `translation`, and `via: "draft"` hints.
-> - **Exact recall, ranged verification & scheduled rules**: Use `literal: true` for exact commands and paths, `project` + `strictProject: true` for single-project scope, `maxChars: 1600` with `cg_read(range, ifHash)` for verified excerpts, and Starfield's Upcoming / Cancel Scheduled preview. Still pure Markdown + SQLite FTS5 with zero extra runtime packages. [v2.10.0 upgrade notes (Chinese)](docs/pre-release.md) · [First evaluation](docs/lightweight-recall.md)
+> **Core Memory & Recall Highlights (100% Local · Zero Runtime Dependencies · Pure Markdown + SQLite FTS5)**
+> - **Seamless Cross-Session Continuity**: Automatically surfaces a concise recent-sessions pulse on window switch, focuses on the named project or topic when referenced across sessions, and respects one-turn natural-language opt-outs ("only use this window") with zero overhead on same-session turns. [Cross-Session Focus](docs/pulse-focus.md)
+> - **Cross-Language Recall, Implicit Preferences & Natural Date Lookup**: Everyday English–Chinese and Simplified/Traditional lookup (with an optional 197 KiB offline English association table), opt-in English pinyin name search (`phoneticNames: true`), and implicit preference/choice recall; supports retrospective natural dates ("yesterday", "last Wednesday", "Dec 20", "last month") via local calendar buckets and injects KV-Safe `[YYYY-MM-DD]` date stamps on recalled items. [Cross-Language Guide](docs/recall-assist.md) · [Phonetic Names](docs/recall-sounds.md) · [Data & Licenses](docs/language-data.md)
+> - **Decision Tracing, Write Protection & Provenance Verification**: Prevents questions, proposals, temporary exceptions, and cross-environment edits from accidentally retiring long-term rules; `cg_read` supports directional adjacent user excerpts (`userTrail`) plus `trace: "decision" | "sources"` (preserving `A → B → A` reversals, `asOf` version intervals, and on-disk quotation checks), paired with Starfield's Detail Trace tab and optional short-decision capture. [Decision & Source Trace](docs/decision-trace.md) · [User Trail](docs/user-trail.md)
+> - **Precision Retrieval, Evidence Assessment & Scheduled Rules**: Local multi-subquery RRF, exact `literal: true` lookup, `strictProject: true` scoping, verified ranged excerpts (`range` + `ifHash`), calibrated 4-level evidence ratings (`NONE / WEAK / PARTIAL / SUFFICIENT`), and scheduled future rule activation with cancel preview. [Retrieval & Scheduling Notes](docs/pre-release.md)
 
 > [!NOTE]
 > **Before You Start (Configuration & Autonomous Maintenance)**
@@ -61,13 +62,6 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 </td>
 </tr>
 </table>
-
-> [!IMPORTANT]
-> **v2.9.0 Highlights (Retrieval Precision & Evidence Chain Upgrade · Zero Schema Change & 100% Backward-Compatible)**
-> - **🧠 Local Query Planning & Multi-Subquery RRF**: `cg_recall` now decomposes compound multi-topic queries locally with zero LLM latency (up to two subqueries by default, or three for explicit Chinese comparisons of a shared attribute) and fuses them via RRF; pure 1-hop graph-only neighbors receive gentle recency damping so unanchored high-importance neighbors never outrank direct hits.
-> - **📄 External Chunk Clustering, ±1 Neighbor Window & Cross-Source Coverage**: `external-sources` merges adjacent hits within the same document, expands `±1` neighbor chunks on active `cg_recall` (keeping `neighborWindow: 0` on `PreInvocation` for zero extra token overhead), and activates `diverse` cross-document/cross-project coverage on overview/comparison queries or explicit `coverageMode: "diverse"`.
-> - **🔍 Channel Provenance, 4-Level Evidence Assessment & 20s MCP Dedup Cache**: Adds `matchedChannels` provenance, optional `includeEvidence: true` (`NONE / WEAK / PARTIAL / SUFFICIENT` with automatic alert downgrade), and an in-process 20-second recall dedup cache that invalidates immediately on any write mutation. DSH adapter (`dsh/tools.js`) updated in lockstep.
-> - **v2.5–v2.8 Foundations Retained**: Local Atlas (`cg_atlas`), dedicated DSH dual-sidebar & KV-Safe snapshot lock, optional private verbatim layer (`intimate`), and pollution guard.
 
 <h2 id="features">
 <picture>
@@ -101,23 +95,22 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 - **Balanced Two-Row Header**: Clean title, status badges, and Azure Suite toolbar on row 1; 5 centered workspace tabs on row 2.
 - **🌌 Tidal Starfield**: Interactive concentric orbital Canvas graph with drag-pan, wheel-zoom, hover edge highlights, and visual linking.
 - **📜 Memory Stream, 🎯 Anchors & Goals, ⚙ Tidal Maintenance**: Filter by layer/project/retention, promote or condense candidates, batch-confirm importance (`set_importance`), and import external Markdown / Obsidian vaults read-only.
-- **🗺️ Local Atlas (v2.5.0)**: Unified workspace map for your own repos, Antigravity plugins (with version drift detection), frequently used local directories, and local services—complete with custom categories, path health dots, hide/restore, and auto-sync to `structural` memory.
-- **🛡️ Starfield 2.0 Visual Governance Workbench (v2.1.0, Zero-Dep Native ESM)**:
+- **🗺️ Local Atlas**: Unified workspace map for your own repos, Antigravity plugins (with version drift detection), frequently used local directories, and local services—complete with custom categories, path health dots, hide/restore, and auto-sync to `structural` memory.
+- **🛡️ Starfield 2.0 Visual Governance Workbench (Zero-Dep Native ESM)**:
   - **⚖ Bidirectional Conflict Resolution Workbench**: Topbar conflict badge linked with pulsing rose `contradicts` edges on the Starfield canvas; side-by-side safe plain-text comparison of body, tags, temporal bounds, and multi-conflict counts, with one-click Keep Left / Keep Right (`supersede`), Dismiss (`dismiss`), and a 9-second Quick-Undo toast.
   - **🕒 Batch Transaction Journal Time-Machine**: Inspects `archive / supersede / merge / delete` batches with action filters, global unrolled counter, expandable pre-mutation snapshot previews, inline 6-second double-confirm rollback, and idempotent `409` handling.
-  - **🔬 4-Way RRF Recall Inspector & `asOf` Bitemporal Slicer**: Read-only (`touch: false`) debugger displaying stacked 4-channel RRF bars (Lexical BM25 / Graph 1-Hop / Recency / Vector), per-channel ranks, `sqlite-vec` degradation status, `asOf` time-travel slicing, ghosted historical/superseded nodes, and one-click Starfield node focusing.
+  - **🔬 4-Way RRF Recall Inspector & Detail Trace**: Read-only (`touch: false`) debugger displaying stacked 4-channel RRF bars (Lexical BM25 / Graph 1-Hop / Recency / Vector) and `asOf` time-travel slicing; the node detail view includes a dedicated **Trace** tab for decision reversals, version intervals, and on-disk quotation checks.
 
-### 5. Optional AI Semantic Enhancement (Off by Default)
+### 5. Bitemporal Evolution, Transactional Rollback & Optional AI Boost
 - Runs 100% locally offline without any API key.
-- **ENV-First Credentials & Redaction (v2.0.0)**: Resolves keys in strict order (`ai.apiKeyEnv` > `LANXI_LLM_API_KEY` / `LANXI_EMBEDDING_API_KEY` > `LANXI_API_KEY` > `OPENAI_API_KEY` for OpenAI endpoints only > disk `config.json`); auto-tightens existing POSIX `config.json` permissions to `0600` on startup and scrubs secrets across all responses and error paths via `redactConfig` / `redactSecrets`.
-- **v2.0.0 Bitemporal Evolution, Rollback Journal & Pluggable VectorBackend**:
-  - **Zero-Data-Loss Schema v4 Migration**: Preserves numeric Unix-second `REAL` timestamps while adding `superseded_by` and `mutation_journal`; older versions opening a v4 DB automatically drop into `PRAGMA query_only = ON` read-only protection.
-  - **Bitemporal Conflict Evolution**: Zero-LLM candidate screening classifies `supersedes`, `contradicts`, and `refines`; superseded facts drop out of default recall while `cg_recall` supports `includeHistorical` and `asOf` time-travel queries plus structured `rrfDebug` diagnostics.
-  - **Transactional Rollback & Conflict Resolution**: Destructive operations (`archive`, `supersede`, `delete`, `merge`) record pre-mutation snapshots; MCP provides `cg_rollback` and `cg_resolve_conflict`, paired with the Starfield 2.0 visual governance workbench in `v2.1.0`.
+- **ENV-First Credentials & Sidecar Security**: Resolves keys in strict order (`ai.apiKeyEnv` > `LANXI_LLM_API_KEY` / `LANXI_EMBEDDING_API_KEY` > `LANXI_API_KEY` > `OPENAI_API_KEY` for OpenAI endpoints only > disk `config.json`); enforces header token + same-origin `Origin` on Sidecar writes and scrubs secrets across all responses and error paths via `redactConfig` / `redactSecrets`.
+- **Bitemporal Evolution & Transactional Rollback**:
+  - **SQLite Schema v4 & Session Partial Index**: Preserves numeric Unix-second `REAL` timestamps and `mutation_journal` snapshots while accelerating sparse per-session adjacency lookups; older versions opening a newer DB automatically drop into `PRAGMA query_only = ON` protection.
+  - **Bitemporal Conflict Evolution & Write Protection**: Zero-LLM candidate screening classifies `supersedes`, `contradicts`, and `refines` while protecting active rules from proposals, questions, temporary exceptions, and cross-environment changes; `cg_recall` supports `includeHistorical`, `asOf` slicing, and `rrfDebug` diagnostics.
+  - **Transactional Rollback & Conflict Resolution**: Destructive operations (`archive`, `supersede`, `delete`, `merge`) record pre-mutation snapshots paired with `cg_rollback`, `cg_resolve_conflict`, and the Starfield 2.0 governance workbench.
   - **Zero-Dependency `VectorBackend`**: Defaults to zero-dep `js-rerank` (Top-200 candidate pool + `hasVectors()` cold-start pre-check); supports explicit opt-in `vectorBackend: "sqlite-vec"` with automatic degradation back to `js-rerank`.
-  - **Pluggable Azure Suite Adapter (`adapters.azureSuite.mode`)**: Supports `"auto" | "on" | "off"` (default `"auto"`, overridable via `LANXI_AZURE_SUITE`) for clean zero-error standalone startup on empty `HOME` and seamless suite integration when present.
-- **Core Retrieval & Optional AI Boost**: Built-in zero-dep CJK + code-identifier tokenizer (`Intl.Segmenter("zh")` + 2-gram), 4-channel RRF fusion, L0/L1/L2 progressive disclosure, and KV-Safe deterministic injection; connect any OpenAI-compatible endpoint for candidate-set vector reranking and AI episodic distillation (`episodic` → `knowledge`).
-- **Upgrading from v1.6 to v2.0**: Drop-in upgrade; first startup atomically migrates Schema v3 → v4 in place without touching Markdown truth files (back up `~/.gemini/lanxi-memory/index.sqlite` beforehand). **Breaking**: Sidecar HTTP APIs no longer accept `?token=` query auth—external callers must send `x-sidecar-token` / `x-codeium-sidecar-token` headers and same-origin `Origin` on writes; environment variables now take precedence over disk `config.json` keys.
+  - **Pluggable Azure Suite Adapter (`adapters.azureSuite.mode`)**: Supports `"auto" | "on" | "off"` (default `"auto"`, overridable via `LANXI_AZURE_SUITE`) for clean standalone startup and seamless suite integration.
+- **Core Retrieval & Optional AI Boost**: Built-in zero-dep CJK + code-identifier tokenizer (`Intl.Segmenter("zh")` + 2-gram), multi-subquery RRF fusion, external chunk clustering with `±1` neighbor windows, L0/L1/L2 progressive disclosure, and KV-Safe deterministic injection; connect any OpenAI-compatible endpoint for candidate-set vector reranking and AI episodic distillation (`episodic` → `knowledge`).
 
 ### 6. External Knowledge Sync, Project Briefing, Provenance Rollback & Cross-Tool MCP Share
 - **📚 External Knowledge Directory Incremental Sync**: Bind local Markdown/text note directories read-only; incrementally chunks and indexes modified files into FTS5 by mtime & hash without touching source files, and surfaces matches automatically during recall.
@@ -129,7 +122,7 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 ### 7. Unified Azure Suite UI
 - **Neko Glass UI & Shared Theme Center**: Light/dark themes, custom glass dropdowns & modals, 6 official presets + custom dual pickers + 4 shared slots, sidebar toggle, fullscreen `Web UI`, and GitHub Release update checks.
 
-### 8. Optional Private Verbatim Layer (`intimate`) Guide (v2.4.0, Off by Default)
+### 8. Optional Private Verbatim Layer (`intimate`) Guide (Off by Default)
 If you want to isolate personal reflections, private notes, or conversations that should never be sent to third-party organizer models, you can opt in to the `intimate` layer in Tidal Maintenance (disabled by default with **zero hardcoded wordlists** in the open-source codebase):
 
 - **Enable / Disable Safely**:
@@ -293,7 +286,7 @@ Then visit `http://127.0.0.1:39772/` for the full Starfield 2.0 governance workb
 | Tool | Description |
 | --- | --- |
 | `cg_write` | Store a memory. Schedule a change with `valid_from` and `supersedes` |
-| `cg_recall` | Search by project, text or time with optional `strictProject`, `assist`, `literal`, `alternatives`, `maxChars`, `coverageMode` and `includeEvidence` |
+| `cg_recall` | Search by project, text, natural date cues, or time with optional `strictProject`, `assist`, `phoneticNames`, `literal`, `alternatives`, `maxChars`, `coverageMode`, and `includeEvidence` |
 | `cg_read` | Read a node or verify a passage with `range`, `padding` and `ifHash`. Use `neighborWindow` with [`userTrail`](docs/user-trail.md) for adjacent user passages. A separate [`trace` request](docs/decision-trace.md) shows decision cues or version intervals and sources |
 | `cg_update` | Edit a node. Use `addAliases` to append aliases or `aliases` to replace them |
 | `cg_forget` | Explicitly archive a node into `vault/archive/` (preserves full files, never hard-deletes) |
