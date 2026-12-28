@@ -219,6 +219,30 @@ test("Universal read-only Markdown/Obsidian vault importer", () => {
   }
 });
 
+// Wait for the service started by this test to bind an ephemeral port. A
+// fixed delay can race a busy machine or query an unrelated local process.
+function sidecarReady(child) {
+  return new Promise((resolve, reject) => {
+    let log = "", errors = "";
+    const timer = setTimeout(() => fail("sidecar readiness timeout"), 15000);
+    function fail(message) {
+      clearTimeout(timer);
+      reject(new Error(message + " " + errors.slice(-600)));
+    }
+    child.once("error", err => fail(err.message));
+    child.once("exit", code => fail("sidecar exited " + code));
+    child.stderr.on("data", chunk => { errors += chunk; });
+    child.stdout.on("data", chunk => {
+      log += chunk;
+      const match = log.match(/listening on (http:\/\/127\.0\.0\.1:\d+)\s/);
+      if (match) {
+        clearTimeout(timer);
+        resolve(match[1]);
+      }
+    });
+  });
+}
+
 test("MCP stdio server, lifecycle hooks, and Starfield Sidecar HTTP server", async () => {
   const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), "lanxi-e2e-"));
   const env = {
@@ -335,7 +359,7 @@ test("MCP stdio server, lifecycle hooks, and Starfield Sidecar HTTP server", asy
     eng.close();
 
     // 3. Sidecar HTTP Server
-    const srvEnv = { ...env, ANTIGRAVITY_SIDECAR_WEB_PORT: "18911" };
+    const srvEnv = { ...env, ANTIGRAVITY_SIDECAR_WEB_PORT: "0" };
     delete srvEnv.ANTIGRAVITY_SIDECAR_UI_TOKEN;
     delete srvEnv.ANTIGRAVITY_SIDECAR_AUTH_TOKEN;
     delete srvEnv.ANTIGRAVITY_SIDECAR_WEB_TOKEN;
@@ -344,35 +368,56 @@ test("MCP stdio server, lifecycle hooks, and Starfield Sidecar HTTP server", asy
       stdio: ["ignore", "pipe", "pipe"],
     });
     try {
-      await new Promise((r) => setTimeout(r, 700));
-      const h = await (await fetch("http://127.0.0.1:18911/healthz")).json();
+      const url = await sidecarReady(srvProc);
+      const h = await (await fetch(url + "/healthz")).json();
       assert.equal(h.ok, true);
-      const htmlRes = await fetch("http://127.0.0.1:18911/");
+      const htmlRes = await fetch(url + "/");
       assert.equal(htmlRes.headers.get("cache-control"), "no-store");
       const html = await htmlRes.text();
       assert.ok(html.includes("蓝汐 · 潮汐星海"));
       assert.ok(html.includes("sel-write-gate"));
       assert.ok(html.includes("tog-session-start"));
+      assert.ok(html.includes("tog-short-decisions"));
+      assert.ok(html.includes("d-mode-trace-btn"));
       assert.ok(html.includes("sel-strictness"));
       const metaMatch = html.match(/<meta\s+name="lanxi-token"\s+content="([^"]+)"/i);
       assert.ok(metaMatch && metaMatch[1].length >= 32, "sidecar must inject session token meta");
       const sidecarToken = metaMatch[1];
 
       const ov = await (
-        await fetch("http://127.0.0.1:18911/api/overview", {
+        await fetch(url + "/api/overview", {
           headers: { "X-Codeium-Sidecar-Token": sidecarToken },
         })
       ).json();
       assert.ok(ov.totalNodes >= 2);
       assert.equal(ov.dataStale, false);
 
+      const trace = (opts, token = sidecarToken) => fetch(url + "/api/memory/trace", {
+        method: "POST", headers: { "Content-Type": "application/json", "X-Codeium-Sidecar-Token": token, Origin: url },
+        body: JSON.stringify({ id: ep.items[0].id, ...opts }),
+      });
+      assert.equal((await trace({trace:"sources"}, "")).status, 401);
+      assert.equal((await trace({})).status, 400);
+      assert.equal((await trace({trace:"sources",asOf:Date.now()})).status, 400);
+      assert.equal((await trace({trace:"decision",topics:["!"]})).status, 400);
+      assert.equal((await trace({id:"gone",trace:"decision"})).status, 404);
+      for (const kind of ["decision","sources"]) {
+        const r = await trace({trace:kind});
+        assert.equal(r.status, 200);
+        const projection = await r.json();
+        assert.equal(projection.trace,kind);
+        assert.equal(projection.id,ep.items[0].id);
+        assert.ok(!("body" in projection) && !("file_path" in projection));
+        assert.doesNotMatch(JSON.stringify(projection),/abcdefghijklmnop/);
+      }
+
       const impRes = await (
-        await fetch("http://127.0.0.1:18911/api/maintain/importance", {
+        await fetch(url + "/api/maintain/importance", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "X-Codeium-Sidecar-Token": sidecarToken,
-            Origin: "http://127.0.0.1:18911",
+            Origin: url,
           },
           body: JSON.stringify({ ids: [ep.items[0].id], importance: 0.75, confirm: true, confirmedBy: "ui-test" }),
         })
@@ -822,7 +867,7 @@ test("v1.5.5 security & correctness: Sidecar auth/CSRF, prompt isolation, rollba
     assert.equal(JSON.parse(fs.readFileSync(statePath, "utf8")).lastFinishedAt, fixedTs);
 
     // 6. Sidecar auth & CSRF guard when no env token is configured
-    const srvEnv = { ...preEnv, ANTIGRAVITY_SIDECAR_WEB_PORT: "18912" };
+    const srvEnv = { ...preEnv, ANTIGRAVITY_SIDECAR_WEB_PORT: "0" };
     delete srvEnv.ANTIGRAVITY_SIDECAR_UI_TOKEN;
     delete srvEnv.ANTIGRAVITY_SIDECAR_AUTH_TOKEN;
     delete srvEnv.ANTIGRAVITY_SIDECAR_WEB_TOKEN;
@@ -831,22 +876,22 @@ test("v1.5.5 security & correctness: Sidecar auth/CSRF, prompt isolation, rollba
       stdio: ["ignore", "pipe", "pipe"],
     });
     try {
-      await new Promise((r) => setTimeout(r, 700));
+      const url = await sidecarReady(srvProc);
       const tokenFile = path.join(tmpDir, ".sidecar-token");
       assert.ok(fs.existsSync(tokenFile), "sidecar must persist generated token when env token is absent");
       const token = fs.readFileSync(tokenFile, "utf8").trim();
       assert.ok(token.length >= 32);
 
       // Missing token -> 401; query ?token= -> 401; /api/check-update without token -> 401
-      const noAuth = await fetch("http://127.0.0.1:18912/api/overview");
+      const noAuth = await fetch(url + "/api/overview");
       assert.equal(noAuth.status, 401);
-      const queryAuth = await fetch(`http://127.0.0.1:18912/api/overview?token=${encodeURIComponent(token)}`);
+      const queryAuth = await fetch(`${url}/api/overview?token=${encodeURIComponent(token)}`);
       assert.equal(queryAuth.status, 401);
-      const updNoAuth = await fetch("http://127.0.0.1:18912/api/check-update");
+      const updNoAuth = await fetch(url + "/api/check-update");
       assert.equal(updNoAuth.status, 401);
 
       // Cross-site Origin on POST /api/delete -> 403
-      const csrfRes = await fetch("http://127.0.0.1:18912/api/delete", {
+      const csrfRes = await fetch(url + "/api/delete", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -858,24 +903,24 @@ test("v1.5.5 security & correctness: Sidecar auth/CSRF, prompt isolation, rollba
       assert.equal(csrfRes.status, 403);
 
       // Non-JSON Content-Type on POST /api/delete -> 415
-      const badCtRes = await fetch("http://127.0.0.1:18912/api/delete", {
+      const badCtRes = await fetch(url + "/api/delete", {
         method: "POST",
         headers: {
           "Content-Type": "text/plain",
           "X-Sidecar-Token": token,
-          Origin: "http://127.0.0.1:18912",
+          Origin: url,
         },
         body: "id=rollback_update_node",
       });
       assert.equal(badCtRes.status, 415);
 
       // IPv6 loopback Origin is allowed by CSRF check
-      const ipv6Res = await fetch("http://127.0.0.1:18912/api/touch", {
+      const ipv6Res = await fetch(url + "/api/touch", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "X-Sidecar-Token": token,
-          Origin: "http://[::1]:18912",
+          Origin: url.replace("127.0.0.1", "[::1]"),
         },
         body: JSON.stringify({ id: "rollback_update_node" }),
       });

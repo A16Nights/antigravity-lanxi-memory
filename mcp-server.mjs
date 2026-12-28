@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import readline from "node:readline";
 import { LanxiEngine, VALID_LAYERS } from "./lib/engine.mjs";
 import { runOrganizeSession, runKnowledgeAuditSession } from "./lib/organizer.mjs";
+import { traceFields } from "./lib/memory-trace.mjs";
 import { runRecallTool } from "./lib/recall-tool.mjs";
 import { createRecallDedupCache } from "./lib/retrieval-enhancements.mjs";
 
@@ -63,7 +64,7 @@ const TOOLS = [
         limit: { type: "integer", description: "返回条数，默认 8" },
         includeExpired: { type: "boolean", description: "是否包含已过期记忆，默认 false" },
         includeHistorical: { type: "boolean", description: "是否包含已被新记忆取代的历史节点（superseded_by 非空），默认 false" },
-        asOf: { type: "number", description: "可选双时态时间旅行时间戳（Unix 秒），仅返回该时间点有效的记忆，跳过没有历史版本的外部切片" },
+        asOf: { type: "number", description: "可选双时态时间旅行时间戳（Unix 秒），仅返回该时间点有效的记忆，跳过无版本外部切片。指定时间、含历史或含过期时不强化访问计数" },
         detailLevel: { type: "string", enum: ["l0", "l1", "l2"], description: "渐进加载粒度：l0（仅索引摘要）、l1（结构概览+1-hop关联，默认）、l2（含完整正文）" },
         coverageMode: { type: "string", enum: ["auto", "diverse", "relevance"], description: "覆盖策略：默认 auto 自动判断，diverse 优先跨源覆盖，relevance 按相关性排序" },
         maxChars: { type: "integer", minimum: 512, maximum: 32000, description: "可选精简模式，限制结果 JSON 字符数，返回 memories、omitted 及可选外部切片和证据。按 id 用 cg_read 展开。与 debug、l2 互斥" },
@@ -74,7 +75,7 @@ const TOOLS = [
   },
   {
     name: "cg_read",
-    description: "按节点 ID 读取全文、关系和磁盘状态。也可将命中的 previewRange 和 contentHash 作为 range 和 ifHash，仅核对该处原文。",
+    description: "按 ID 读全文，或传 trace 只读核对用户选择和改口（decision）、版本有效期和来源（sources）。可另用 range 和 ifHash 核实引文。",
     inputSchema: {
       type: "object",
       required: ["id"],
@@ -83,6 +84,7 @@ const TOOLS = [
         range: { type: "array", items: { type: "integer", minimum: 0 }, minItems: 2, maxItems: 2, description: "仅取正文 [起点,终点) UTF-16 偏移，最多 4096，可直接传 previewRange" },
         padding: { type: "integer", minimum: 0, maximum: 1024, description: "可选，按 range 读取时前后各多取的字符数，正文合计最多 4096" },
         ifHash: { type: "string", description: "可传召回的 contentHash，对照索引和磁盘核实原文，正文已变更时拒绝按旧位置读取" },
+        ...traceFields,
         userTrail: { type: "string", enum: ["before", "after"], description: "仅在核对用户说过什么时传。配合 neighborWindow 1–3，邻接上下文仅列指定方向内的用户片段，可能不完整。中心记录照常读取。请复查主语、后续改口与有效期" },
         neighborWindow: { type: "integer", minimum: 0, maximum: 3, description: "可选，前后各取 0–3 条同会话同项目的有效摘要，不展开私密内容，默认 0" }
       }
@@ -109,7 +111,7 @@ const TOOLS = [
         aliases: { type: "array", items: { type: "string" }, description: "完整替换别名列表" },
         addAliases: { type: "array", items: { type: "string" }, description: "追加别名并去重，适合补充用户确认的简称或不同语言的叫法" },
         evidence_files: { type: "array", items: { type: "string" }, description: "关联的本地证据文件路径数组（传空数组清除）" },
-        derived_from: { type: "array", items: { type: "string" }, description: "来源/前身记忆节点 ID 数组（传空数组清除）" },
+        derived_from: { type: "array", items: { type: "string" }, description: "替换来源 ID 列表，未保留的 derived_from 关系也会删除，空数组清除所有来源关系" },
         verification_state: { type: "string", enum: ["verified", "unverified", "doubted"], description: "显式更新验证状态（如标为 doubted 或 verified）" },
         protected: { type: "boolean" },
         override: { type: "boolean", description: "解除/降低硬保护或降级受保护层时必须为 true" }
@@ -138,7 +140,7 @@ const TOOLS = [
       properties: {
         sourceId: { type: "string", description: "源节点 ID" },
         targetId: { type: "string", description: "目标节点 ID" },
-        relation: { type: "string", description: "关系类型，如 related_to、supports、derived_from、depends_on、contradicts（冲突标注，召回时预警）、supersedes（新记忆取代旧记忆）" },
+        relation: { type: "string", description: "关系类型，如 related_to、supports、derived_from、depends_on、contradicts（冲突标注，召回时预警）、supersedes（仅标记关系，需用 cg_write 的 supersedes 才会终止旧有效期）" },
         weight: { type: "number", description: "边权重，默认 1.0" }
       }
     }
@@ -312,7 +314,7 @@ async function executeTool(name, args) {
     case "cg_recall":
       return runRecallTool(engine, args, recallDedupCache);
     case "cg_read": {
-      const node = engine.readMemory(args.id, { neighborWindow: args.neighborWindow, userTrail: args.userTrail, range: args.range, ifHash: args.ifHash, padding: args.padding });
+      const node = engine.readMemory(args.id, args);
       if (!node) throw new Error(`未找到记忆节点: ${args.id}`);
       return node;
     }

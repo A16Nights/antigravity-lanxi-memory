@@ -563,6 +563,20 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
+      // Keep optional topic text out of the URL. This route can only read
+      // trace projections, and never falls back to a full node on bad input.
+      if (req.method === "POST" && pathname === "/api/memory/trace") {
+        const body = await readBody(req);
+        if (!body || typeof body.id !== "string" || !body.id || !["decision", "sources"].includes(body.trace)) {
+          sendJson(res, 400, { error: "请指定记录和追踪类型" });
+          return;
+        }
+        const node = engine.readMemory(body.id, body);
+        if (!node) sendJson(res, 404, { error: "找不到这条记忆" });
+        else sendJson(res, 200, node);
+        return;
+      }
+
       if (req.method === "POST" && pathname === "/api/write") {
         const body = await readBody(req);
         sendJson(res, 200, engine.writeMemory({

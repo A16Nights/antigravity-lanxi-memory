@@ -1,4 +1,5 @@
 import { getCrossSessionPulse } from "../lib/cross-session-pulse.mjs";
+import { formatLocalDateStamp } from "../lib/date-recall.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -108,7 +109,8 @@ function buildRecallSectionText(items, maxChars) {
   let used = 0;
   for (const it of items) {
     const id = it.id || "";
-    const layer = it.layer ? `[${it.layer}]` : "";
+    const dateStamp = formatLocalDateStamp(it.created_at);
+    const layer = `${it.layer ? `[${it.layer}]` : ""}${dateStamp ? `[${dateStamp}]` : ""}`;
     const title = it.title ? `${it.title} — ` : "";
     const abs = String((it.previewLines && it.preview) || it.abstract || it.preview || "").replace(/\s+/g, " ").trim();
     const line = `- ${layer}${title}${abs}${id ? ` (#${id})` : ""}`.trim();
@@ -275,7 +277,7 @@ export function createDshLanxiRuntime(config = {}) {
       try {
         const now = Date.now() / 1000;
         const anchors = engine.db.prepare(`
-          SELECT id, layer, title, abstract, tags_json, extra_json, session_id FROM nodes
+          SELECT id, layer, title, abstract, created_at, tags_json, extra_json, session_id FROM nodes
           WHERE lifecycle_state = 'active' AND layer IN ('anchor', 'structural', 'self') AND importance >= 0.75
             AND (superseded_by IS NULL OR valid_until > ?)
             AND (valid_from IS NULL OR valid_from <= ?) AND (valid_until IS NULL OR valid_until > ?)

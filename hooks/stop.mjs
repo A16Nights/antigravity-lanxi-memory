@@ -1,3 +1,4 @@
+import { captureShortDecision } from "../lib/user-trail.mjs";
 import { recordSessionPulse } from "../lib/cross-session-pulse.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -222,7 +223,9 @@ function maybeAutoIngest(engine, cfg, input) {
   recordSessionPulse(engine.dataDir, cfg, {
     convId, project: extractProjectName(input), userText, assistantText: meta.snippet,
   });
-  if (userText.length < 12 || TRIVIAL_RE.test(userText)) {
+  const short = userText.length < 12;
+  if (TRIVIAL_RE.test(userText) || (short &&
+      !captureShortDecision(engine, cfg, convId, extractProjectName(input), userText, meta.snippet))) {
     return false;
   }
 
@@ -289,7 +292,7 @@ function maybeAutoIngest(engine, cfg, input) {
 
   const sourceRef = meta.stepIndex !== null ? `${convId}#${meta.stepIndex}` : convId;
   const title = safeUser.replace(/\s+/g, " ").slice(0, 56);
-  const body = assistantSnippet
+  const body = !short && assistantSnippet
     ? `**用户问题**：${safeUser}\n\n**回应摘要**：${assistantSnippet}`
     : `**用户记录**：${safeUser}`;
 
@@ -304,7 +307,7 @@ function maybeAutoIngest(engine, cfg, input) {
     source_ref: sourceRef,
     role: "user",
     source: "auto-ingest",
-    tags: ["auto-ingest", "antigravity"],
+    tags: ["auto-ingest", "antigravity", ...(short ? ["short-decision"] : [])],
   });
   return true;
 }

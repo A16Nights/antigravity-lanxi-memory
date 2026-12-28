@@ -298,7 +298,7 @@ $env:LANXI_STANDALONE="1"; $env:LANXI_DATA_DIR="<目录>"; $env:PORT="39772"; no
 | --- | --- |
 | `cg_write` | 写入记忆。可用 `valid_from` 和 `supersedes` 指定新规则生效时点和旧节点 |
 | `cg_recall` | 按项目、关键词和时点检索，支持 `strictProject`、`assist`、`literal`、`alternatives`、`maxChars`、`coverageMode` 与 `includeEvidence` |
-| `cg_read` | 按 ID 取全文和关系，或用 `range`、`padding`、`ifHash` 取指定片段。`neighborWindow` 补同项目、同会话的前后摘要 |
+| `cg_read` | 按 ID 取全文和关系，或用 `range`、`padding`、`ifHash` 核实片段。`neighborWindow` 与 [`userTrail`](docs/user-trail.md) 核对邻近发言。另用 [`trace`](docs/decision-trace.md) 追查选择与改口、版本有效期和原始依据 |
 | `cg_update` | 修改节点。`addAliases` 可追加别名，`aliases` 用于整体替换 |
 | `cg_forget` | 显式将节点归档移入 `vault/archive/`（保留完整文件，绝不静默物理删除） |
 | `cg_link` | 在两个记忆节点之间建立有向语义关联边（自动同步写入 Markdown frontmatter） |

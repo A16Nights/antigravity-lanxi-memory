@@ -1,3 +1,4 @@
+import { captureShortDecision } from "../lib/user-trail.mjs";
 import { recordSessionPulse } from "../lib/cross-session-pulse.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -139,7 +140,11 @@ export function createDshAutoIngestor(engine, opts = {}) {
     }
 
     recordSessionPulse(engine.dataDir, cfg, { convId, userText, assistantText });
-    if (userText.length < 12 || TRIVIAL_RE.test(userText)) return { ingested: false, reason: "trivial" };
+    const short = userText.length < 12;
+    if (TRIVIAL_RE.test(userText) || (short &&
+        !captureShortDecision(engine, cfg, convId, "", userText, assistantText))) {
+      return { ingested: false, reason: "trivial" };
+    }
 
     // 原典保护：完整保留双向原话到 self 层
     if (cfg.verbatimProtectionEnabled !== false && Array.isArray(cfg.verbatimPatterns) && cfg.verbatimPatterns.length > 0 && userText.length >= 24) {
@@ -176,11 +181,11 @@ export function createDshAutoIngestor(engine, opts = {}) {
     engine.writeMemory({
       layer: "episodic",
       title: shortTitle(safeUserShort, 56),
-      content: snippet ? `**用户问题**：${safeUserShort}\n\n**回应摘要**：${snippet}` : `**用户记录**：${safeUserShort}`,
+      content: !short && snippet ? `**用户问题**：${safeUserShort}\n\n**回应摘要**：${snippet}` : `**用户记录**：${safeUserShort}`,
       importance: 0.45, confidence: 0.65,
       session_id: convId, source_ref: convId, role: "user",
       source: "auto-ingest",
-      tags: ["auto-ingest", "dsh"],
+      tags: ["auto-ingest", "dsh", ...(short ? ["short-decision"] : [])],
     });
 
     // 达阈值自动整理 / 知识体检

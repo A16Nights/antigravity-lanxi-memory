@@ -294,7 +294,7 @@ Then visit `http://127.0.0.1:39772/` for the full Starfield 2.0 governance workb
 | --- | --- |
 | `cg_write` | Store a memory. Schedule a change with `valid_from` and `supersedes` |
 | `cg_recall` | Search by project, text or time with optional `strictProject`, `assist`, `literal`, `alternatives`, `maxChars`, `coverageMode` and `includeEvidence` |
-| `cg_read` | Read a node with its links or fetch a passage with `range`, `padding` and `ifHash`. Use `neighborWindow` for nearby summaries in the same project and session |
+| `cg_read` | Read a node or verify a passage with `range`, `padding` and `ifHash`. Use `neighborWindow` with [`userTrail`](docs/user-trail.md) for adjacent user passages. A separate [`trace` request](docs/decision-trace.md) shows decision cues or version intervals and sources |
 | `cg_update` | Edit a node. Use `addAliases` to append aliases or `aliases` to replace them |
 | `cg_forget` | Explicitly archive a node into `vault/archive/` (preserves full files, never hard-deletes) |
 | `cg_link` | Create a directed semantic link between two nodes (synced to Markdown frontmatter) |

@@ -26,6 +26,8 @@ description: >-
 - 初查可用 `cg_recall` 的 `maxChars: 1600` 控制上下文。`omitted` 非零表示省略了候选，关键结论请按 ID 查原文。`cg_read` 的 `neighborWindow: 1` 可补充前后各一条同会话、同项目的摘要。
 - `project` 默认加权。明确限定项目时加 `strictProject: true`。比较两项或三项的同一属性时启用 `includeEvidence`，若有 `missingSubQueries` 则单独补查。`PARTIAL`、`WEAK` 或 `NONE` 表示证据仍有缺口，`SUFFICIENT` 也需要核对原文。
 - 精确查命令、路径或报错时用 `literal: true`，区分大小写和内部空格。已知译法或别名可另用 `alternatives` 传至多两项，不能与 `literal` 同用。若结果含 `previewRange`、`contentHash`，按该 ID 用 `cg_read` 传 `range`、`ifHash` 和可选 `padding: 320` 核实正文。
+- 只看相邻用户片段可在 `cg_read` 加 `userTrail: "before"` 或 `"after"` 并传 `neighborWindow: 1` 至 `3`。追查改口可另调 `cg_read` 传 `trace: "decision"`。默认在会话附近查，传 `topics` 就按原话主题查，明确项目内可跨会话。先核对主语、暂用范围及后续否定。`priorTurn` 只定位上文，`possibleChanges` 可能无关，`lastSignalId` 仅代表最后一条识别线索。均不能当作授权。
+- 用 `trace: "sources"` 看版本、来源和警告，可加 `asOf`（Unix 秒）。`validIds` 仅代表有效期。不能用补录、后改或存疑的材料证明当时的原话。对关键引文另按 `id`、`range` 和 `ifHash: contentHash` 回读。`cg_update` 传 `derived_from` 将替换来源列表并撤掉未保留的来源关系。
 - 查看未来记忆用 `cg_maintain(op="upcoming")`。撤销前按未来 ID 调用 `cancel_scheduled` 预览。核对影响后用同一次的 `planHash` 和 `dryRun: false` 执行，受保护内容需用户确认并传 `override: true`。不要直接删除待生效的替换节点。
 - 用户确认别称后，用 `cg_update` 的 `addAliases` 追加。明确未来切换时间和旧记录时，用 `cg_write` 的 `valid_from`（Unix 秒）和 `supersedes`（旧 ID 数组）。不确定的替换关系留待核实。
 

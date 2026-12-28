@@ -840,6 +840,27 @@
       border-color: rgba(251, 207, 232, 0.92) !important;
       box-shadow: 0 0 0 1px rgba(244, 114, 182, 0.45), 0 4px 16px rgba(236, 72, 153, 0.48) !important;
     }
+    #d-id { max-width:100%; overflow-wrap:anywhere; }
+    #detail-modal.tracing :is(#d-source-row,#d-edges,#d-actions,#d-badges) { display:none !important; }
+    #d-trace { flex:1; min-height:0; overflow:auto; padding:2px 5px 12px 0; line-height:1.65;
+      font-size:13px; user-select:text; overflow-wrap:anywhere; }
+    #d-trace-form { display:flex; gap:10px; align-items:end; flex-wrap:wrap; margin:12px 0; }
+    #d-trace-form label { min-width:0; flex:1 1 132px; color:var(--muted); font-size:12px; }
+    #d-trace-form label:last-of-type { flex-basis:208px; }
+    #d-trace-form :is(input,select) { display:block; width:100%; min-width:0; margin-top:4px; height:36px; }
+    #d-trace-form button { height:36px; white-space:nowrap; }
+    #d-trace-output section { border:1px solid var(--border); border-left:3px solid var(--cyan);
+      border-radius:10px; margin:9px 0; padding:10px 14px; }
+    #d-trace-output .trace-warn { border-left-color:#e89a46; }
+    #d-trace-output .trace-text { white-space:pre-wrap; font-size:14px; margin:6px 0; }
+    #d-trace-output button { margin-top:5px; }
+    #d-trace-output .muted { font-size:12px; }
+    @media(max-width:520px) {
+      #detail-modal .modal.detail-reader-modal { padding:12px; }
+      #detail-modal .detail-mode-switch button.detail-mode-btn { padding:5px 7px !important; }
+      #d-trace-form label, #d-trace-form label:last-of-type { flex:1 1 100%; }
+      #d-trace-form > button { flex:1 0 80px; }
+    }
     .detail-title-view {
       font-size: 18px;
       font-weight: 700;
@@ -1557,6 +1578,10 @@
             <span>自动情景沉淀（Stop Hook）</span>
             <span id="tog-ingest" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" onclick="toggleFlag('autoIngest')"></span>
           </div>
+          <div id="row-short-decisions" class="kv-row sub-setting" data-parent-label="自动情景沉淀（Stop Hook）">
+            <span id="label-short-decisions">记录简短选择与改口<span class="muted" style="display:block;font-size:11px">默认关闭。近 30 分钟同会话有上文时，补记“改回蓝色”等短句，只存用户段。</span></span>
+            <button type="button" id="tog-short-decisions" class="toggle-btn" role="switch" tabindex="0" aria-checked="false" aria-labelledby="label-short-decisions" onclick="toggleFlag('captureShortDecisions')"></button>
+          </div>
           <div id="row-ignored-sessions" class="kv-row sub-setting" data-parent-label="自动情景沉淀（Stop Hook）" style="flex-direction:column;align-items:stretch;gap:6px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
               <span>不计入记忆的会话（会话隔离）</span>
@@ -1870,8 +1895,9 @@
       <div class="row between" style="flex-shrink:0;gap:10px;flex-wrap:wrap;">
         <strong id="d-id" style="font-size:13px;opacity:0.9;">节点详情</strong>
         <div class="row" style="gap:8px;">
-          <div class="detail-mode-switch" role="tablist" aria-label="阅读与编辑模式切换">
+          <div class="detail-mode-switch" role="tablist" aria-label="阅读、追踪与编辑模式切换">
             <button id="d-mode-read-btn" class="detail-mode-btn active" type="button" role="tab" aria-selected="true" onclick="setDetailMode('read')">📖 阅读</button>
+            <button id="d-mode-trace-btn" class="detail-mode-btn" type="button" role="tab" aria-selected="false" aria-controls="d-trace" onclick="setDetailMode('trace')">追踪</button>
             <button id="d-mode-edit-btn" class="detail-mode-btn" type="button" role="tab" aria-selected="false" onclick="setDetailMode('edit')">✏️ 编辑</button>
           </div>
           <button class="sm" onclick="closeDetailModal()">关闭</button>
@@ -1881,6 +1907,19 @@
       <div id="d-title-view" class="detail-title-view" style="flex-shrink:0;"></div>
       <input id="d-title" class="hidden" placeholder="标题" style="flex-shrink:0;" />
       <div id="d-body-view" class="detail-body-view"></div>
+      <div id="d-trace" class="hidden" role="tabpanel" aria-labelledby="d-mode-trace-btn">
+        <div id="d-trace-title" class="detail-title-view"></div>
+        <form id="d-trace-form" autocomplete="off" onsubmit="event.preventDefault(); runDetailTrace()" oninput="resetTraceOutput()">
+          <label>核对内容<select id="d-trace-kind" onchange="runDetailTrace()">
+            <option value="decision">选择与改口</option><option value="sources">有效期与来源</option>
+          </select></label>
+          <label id="d-trace-topic-row">原话主题（选填）<input id="d-trace-topic" type="text" maxlength="48" placeholder="留空查同会话附近"></label>
+          <label>本机时间（留空查现在）<input id="d-trace-at" type="datetime-local" step="1"></label>
+          <button type="submit" class="primary sm">查询</button>
+          <button type="button" class="sm" onclick="document.getElementById('d-trace-at').value=''; runDetailTrace()">查现在</button>
+        </form>
+        <div id="d-trace-output" aria-live="polite"></div>
+      </div>
       <textarea id="d-body" class="hidden"></textarea>
       <div id="d-meta-edit-row" class="row hidden" style="flex-shrink:0;">
         <span class="muted">重要度：</span>
@@ -1901,7 +1940,7 @@
         <button class="sm" onclick="copyDetailSource()">复制会话 ID</button>
       </div>
       <div id="d-edges" class="muted" style="flex-shrink:0;font-size:12px;"></div>
-      <div class="row between" style="flex-shrink:0;flex-wrap:wrap;gap:8px;">
+      <div id="d-actions" class="row between" style="flex-shrink:0;flex-wrap:wrap;gap:8px;">
         <div class="row" style="flex-wrap:wrap;gap:6px;">
           <button id="d-touch-btn" class="sm" onclick="touchDetail()">涨潮强化</button>
           <button id="d-promote-btn" class="sm" onclick="promoteDetail()">晋升知识层</button>
@@ -2265,6 +2304,7 @@
       }
       setToggle("tog-pollution-guard", cfg.pollutionGuardEnabled !== false);
       setToggle("tog-ingest", !!cfg.autoIngest);
+      setToggle("tog-short-decisions", cfg.captureShortDecisions === true);
       setToggle("tog-template-filter", cfg.ingestTemplateFilterEnabled !== false);
       setToggle("tog-intimate-feature", cfg.intimateFeatureEnabled === true);
       setToggle("tog-intimate-guard", cfg.intimateGuardEnabled !== false);
@@ -3565,6 +3605,7 @@
       setSubSettingRowState("row-pulse-window", pulseOn);
       setSubSettingRowState("row-pulse-sessions", pulseOn);
       setSubSettingRowState("row-pulse-chars", pulseOn);
+      setSubSettingRowState("row-short-decisions", autoIngestOn);
       setSubSettingRowState("row-ignored-sessions", autoIngestOn);
       setSubSettingRowState("row-template-filter", autoIngestOn);
       setSubSettingRowState("row-template-rules", autoIngestOn && templateFilterOn);
@@ -5362,13 +5403,132 @@
       closeList();
       return html.join("\n");
     }
+    // Only an explicit tab selection runs a trace. An older response must
+    // never populate another record or overwrite newly entered conditions.
+    let traceEpoch = 0;
+    function resetTraceOutput(message = "条件已变，请重新查询。") {
+      document.getElementById("d-trace-output").textContent = message;
+      return ++traceEpoch;
+    }
+
+    async function runDetailTrace() {
+      if (detailViewMode !== "trace" || !detailNode) return;
+      const output = document.getElementById("d-trace-output");
+      const id = detailNode.id, trace = document.getElementById("d-trace-kind").value;
+      const decision = trace === "decision";
+      document.getElementById("d-trace-topic-row").classList.toggle("hidden", !decision);
+      const topic = document.getElementById("d-trace-topic").value.trim();
+      const when = document.getElementById("d-trace-at");
+      const args = { id, trace };
+      if (decision && topic) args.topics = [topic];
+      if (when.value) args.asOf = new Date(when.value).getTime() / 1000;
+      if (!when.validity.valid || (when.value && !Number.isFinite(args.asOf))) return resetTraceOutput("请检查本机时间。");
+      const epoch = resetTraceOutput("正在核对…");
+      const current = () => epoch === traceEpoch && id === detailNode?.id && detailViewMode === "trace";
+      const time = value => value == null ? "不限" : new Date(value * 1000).toLocaleString();
+      const add = (parent, tag, text, style = "") => {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        el.className = style;
+        parent.append(el);
+        return el;
+      };
+      try {
+        const result = await api("/api/memory/trace", { method: "POST", body: JSON.stringify(args) });
+        if (!current()) return;
+        if (result.unavailable) return resetTraceOutput("该记录不可追踪，可能已归档或受到保护。");
+        output.replaceChildren();
+        const state = { valid:"区间内", scheduled:"待生效", ended:"已结束", expired:"已过期", unknown:"区间异常" };
+        const signals = { choice:"选择", revision:"改口", withdrawal:"撤回", rejection:"拒绝", hold:"暂缓",
+          tentative:"暂用或试探", reference:"需回看上文", preference:"偏好", leaning:"倾向", update:"情况变化" };
+        const checks = { same:"校验相符", changed:"来源已更改", untracked:"缺少原始校验" };
+        const origins = { "user-part":"用户段", "user-labelled":"用户标注", "assistant-labelled":"助手标注",
+          mixed:"混合记录", edited:"已编辑", import:"导入", derived:"归纳", other:"其他记录" };
+        const scope = decision ? (result.scope === "project" ? "同项目" : "同会话") :
+          ("有效版本 " + (result.validIds.join("、") || "未找到"));
+        add(output,"strong", scope + "　·　" + time(result.at));
+        add(output,"div",decision
+          ? "只显示用户措辞。可能遗漏改口或混入其他话题。需要确认时，请核对引文和上下文。"
+          : "区间只表示何时适用。请核实来源，留意补录、后续编辑和共用依据。","muted");
+        if (result.warnings.length) {
+          const labels = { no_session:"缺少可区分的会话", check_anchor:"请更换有效的中心记录", review:"有冲突、存疑或待核实的表述",
+            simultaneous:"同一时间有多条线索", multiple_valid:"有效期重叠", changed_later:"此后有更新", outside_time:"有记录尚未写入",
+            source_changed:"来源已变更", source_untracked:"缺少当时的校验", source_not_valid:"有来源不在有效期内",
+            user_edited:"有用户记录已编辑", incomplete:"部分依据不可用", cycle:"关系存在循环" };
+          const warnings = result.warnings.map(k => labels[k] || (k.endsWith("_limit") ? "达到查询或展示上限" : k));
+          add(output,"section","注意　" + [...new Set(warnings)].join(" · "),"trace-warn");
+        }
+        const row = item => {
+          const changed = result.links?.some(x => x.to === item.id && x.check === "changed");
+          const card = add(output,"section","",changed || item.conflict || item.verification === "doubted" ? "trace-warn" : "");
+          const label = signals[item.signal] || state[item.state];
+          add(card,"strong",label + "　" + item.id);
+          const info = [origins[item.origin], time(item.created_at)];
+          if (item.step != null) info.push("第 " + item.step + " 步");
+          if (item.fileCount) info.push(item.fileCount + " 个关联文件");
+          if (item.conflict) info.push("待裁决");
+          if (item.replacementReview) info.push("替换措辞待复核");
+          info.push(({verified:"已验证",unverified:"未验证",doubted:"存疑"})[item.verification] || "未知验证状态");
+          add(card,"div",info.join(" · "),"muted");
+          if (!decision) add(card,"div","有效期　" + time(item.valid_from) + " 至 " + time(item.valid_until) + (item.valid_until == null ? "" : "（不含）"));
+          if (item.changedLater) add(card,"div","此后有更新，不能作为当时引文。");
+          if (item.excerpt) {
+            const quote = add(card,"div",item.excerpt,"trace-text");
+            add(card,"div",checks[item.recordCheck] + (item.priorTurn ? " · 上一条记录 " + item.priorTurn.id : ""),"muted");
+            const button = add(card,"button","核对磁盘引文","sm");
+            button.type = "button";
+            button.onclick = async () => {
+              button.disabled = true;
+              try {
+                const params = new URLSearchParams({ id:item.id, start:item.range[0], end:item.range[1], ifHash:item.contentHash });
+                const checked = await api("/api/memory?" + params);
+                if (!current()) return;
+                if (checked.body !== item.excerpt) throw new Error("changed");
+                button.textContent = "磁盘正文相符";
+              } catch {
+                if (!current()) return;
+                quote.textContent = "引文未通过核对，请检查文件和索引后重查。";
+                button.textContent = "无法确认";
+              }
+            };
+          }
+          for (const link of result.links || []) {
+            if (link.from !== item.id) continue;
+            add(card,"div",link.relation === "supersedes" ? "替换　" + link.to :
+              "依据　" + link.to + " · " + checks[link.check],"muted");
+          }
+        };
+        if (decision) {
+          if (!result.events.length) add(output,"section","未找到明确措辞。可查看原对话或换一个实际出现过的主题。");
+          result.events.forEach(row);
+        } else {
+          result.versions.forEach(row);
+          if (result.sources.length) add(output,"strong","来源记录");
+          result.sources.forEach(row);
+        }
+      } catch (err) {
+        if (current()) resetTraceOutput("无法追踪。 " + err.message);
+      }
+    }
+
     function setDetailMode(mode = "read") {
-      detailViewMode = mode === "edit" ? "edit" : "read";
-      const isRead = detailViewMode === "read";
-      const readBtn = document.getElementById("d-mode-read-btn");
-      const editBtn = document.getElementById("d-mode-edit-btn");
-      if (readBtn) { readBtn.classList.toggle("active", isRead); readBtn.setAttribute("aria-selected", String(isRead)); }
-      if (editBtn) { editBtn.classList.toggle("active", !isRead); editBtn.setAttribute("aria-selected", String(!isRead)); }
+      detailViewMode = ["trace", "edit"].includes(mode) ? mode : "read";
+      const isRead = detailViewMode === "read", edit = detailViewMode === "edit", trace = detailViewMode === "trace";
+      for (const name of ["read", "trace", "edit"]) {
+        const button = document.getElementById("d-mode-" + name + "-btn");
+        button.classList.toggle("active", detailViewMode === name);
+        button.setAttribute("aria-selected", String(detailViewMode === name));
+      }
+      document.getElementById("detail-modal").classList.toggle("tracing", trace);
+      document.getElementById("d-trace").classList.toggle("hidden", !trace);
+      resetTraceOutput("");
+      if (trace) {
+        document.getElementById("d-trace-title").textContent = detailNode.title || detailNode.id;
+        document.getElementById("d-trace").scrollTop = 0;
+        document.getElementById("d-trace-form").reset();
+        document.getElementById("d-trace-kind").value = detailNode.layer === "episodic" ? "decision" : "sources";
+        runDetailTrace();
+      }
 
       const titleVal = document.getElementById("d-title")?.value || "";
       const bodyVal = document.getElementById("d-body")?.value || "";
@@ -5383,12 +5543,15 @@
       }
       titleView?.classList.toggle("hidden", !isRead);
       bodyView?.classList.toggle("hidden", !isRead);
-      document.getElementById("d-title")?.classList.toggle("hidden", isRead);
-      document.getElementById("d-body")?.classList.toggle("hidden", isRead);
-      document.getElementById("d-meta-edit-row")?.classList.toggle("hidden", isRead);
-      document.getElementById("d-save-btn")?.classList.toggle("hidden", isRead);
+      document.getElementById("d-title")?.classList.toggle("hidden", !edit);
+      document.getElementById("d-body")?.classList.toggle("hidden", !edit);
+      document.getElementById("d-meta-edit-row")?.classList.toggle("hidden", !edit);
+      document.getElementById("d-save-btn")?.classList.toggle("hidden", !edit);
     }
-    function closeDetailModal() { document.getElementById("detail-modal").classList.add("hidden"); }
+    function closeDetailModal() {
+      resetTraceOutput("");
+      document.getElementById("detail-modal").classList.add("hidden");
+    }
 
     function azureConfirm({ title = "确认操作", message = "", note = "", okText = "确认", cancelText = "取消", danger = true } = {}) {
       return new Promise((resolve) => {

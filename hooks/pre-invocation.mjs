@@ -8,6 +8,7 @@ import {
   isPersonaMemoryDisabled,
 } from "../lib/recall-filter.mjs";
 import { formatDynamicRecallBlock } from "../lib/kv-inject.mjs";
+import { parseTemporalCue } from "../lib/date-recall.mjs";
 import { detectPollution, RecallDedupStore } from "../lib/pollution-guard.mjs";
 import { detectIntimateContent, isIntimateProtectedRow } from "../lib/intimate-guard.mjs";
 
@@ -43,7 +44,11 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
   const gate = shouldRunAutoRecall(userText);
   if (!gate.allow) return pulseOnly();
 
-  const cleanedQuery = gate.cleaned || cleanRecallQuery(userText);
+  let cleanedQuery = gate.cleaned || cleanRecallQuery(userText);
+  const rawTemporalCue = parseTemporalCue(userText);
+  if (rawTemporalCue && !parseTemporalCue(cleanedQuery)) {
+    cleanedQuery = `${rawTemporalCue.matched} ${cleanedQuery}`.trim();
+  }
   const strictness = cfg.recallStrictness || "strict";
   const window = cfg.recallWindow || 6;
   const pollutionGuard = cfg.pollutionGuardEnabled !== false;
