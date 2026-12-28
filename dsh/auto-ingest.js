@@ -84,7 +84,13 @@ function formatCleanIngestText(rawText, maxChars = 0) {
   const cleaned = String(rawText || "")
     .replace(/\r\n/g, "\n")
     .split("\n")
-    .filter((line) => !/^\s+at\s+\S+\s*\(.*:\d+:\d+\)/.test(line))
+    .filter((line) => {
+      const t = line.trim();
+      if (/^at\s+(?:async\s+)?[\w$.<>]+\s+\([^)]+:\d+:\d+\)/.test(t)) return false;
+      if (/^FullyQualifiedErrorId\s*:/i.test(t)) return false;
+      if (/^CategoryInfo\s*:/i.test(t)) return false;
+      return true;
+    })
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
