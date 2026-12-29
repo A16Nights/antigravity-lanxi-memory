@@ -34,7 +34,7 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
   );
   const rawTemporalCue = parseTemporalCue(userText);
   const sessionOnly = sessionChoiceQuestion(userText);
-  const history = historyPlan(userText,rawTemporalCue);
+  const history = historyPlan(userText,rawTemporalCue,cfg);
   const focused = rawTemporalCue?.recordWindow || history || sessionOnly;
   const pulseBlock = focused ? "" : getCrossSessionPulse(engine, cfg, { convId, userText });
   const boundaryMode = cfg.contextBoundaryMode || "neutral";
@@ -47,7 +47,10 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
   }
 
   const gate = shouldRunAutoRecall(userText);
-  if (!gate.allow && !sessionOnly) return pulseOnly();
+  // A very short, explicit question can only use an exact optional short
+  // note here. A miss must not turn into unrestricted ambient retrieval.
+  const briefOnly = !gate.allow && !sessionOnly && !!history?.brief;
+  if (!gate.allow && !sessionOnly && !briefOnly) return pulseOnly();
 
   let cleanedQuery = gate.cleaned || cleanRecallQuery(userText);
   if (rawTemporalCue?.recordWindow) cleanedQuery = userText;
@@ -66,7 +69,7 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
       ? Math.min(30, window + excludeIds.size + 4)
       : window;
 
-  let hits = sessionOnly ? sessionChoice(engine,cfg,convId,project||"",excludeIds) : engine.recall({
+  let hits = briefOnly ? [] : sessionOnly ? sessionChoice(engine,cfg,convId,project||"",undefined,excludeIds) : engine.recall({
     historyLookup:history,
     query: cleanedQuery,
     layers: ["structural", "knowledge", "episodic", "goals", "unresolved"],
@@ -80,7 +83,7 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
     skipProjection: true,
   });
 
-  if (history) hits=automaticHistory(engine,history,hits,{cfg,project,excludeIds});
+  if (history) hits=automaticHistory(engine,briefOnly ? {brief:history.brief,briefOnly:true} : history,hits,{cfg,project,excludeIds});
 
   const idHits = focused ? [] : engine
     .recall({

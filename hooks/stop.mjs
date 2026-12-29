@@ -1,5 +1,6 @@
 import { formatCleanIngestText, capIngestText, prepareTurn, skippedTurn } from "../lib/ingest-text.mjs";
-import { captureShortDecision, resolveOwnerLabel } from "../lib/user-trail.mjs";
+import { shortCapture } from "../lib/short-context.mjs";
+import { resolveOwnerLabel } from "../lib/user-trail.mjs";
 import { recordSessionPulse } from "../lib/cross-session-pulse.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -230,8 +231,8 @@ function maybeAutoIngest(engine, cfg, input) {
   });
   const short = userText.length < 12;
   const trivial = TRIVIAL_RE.test(userText);
-  if (trivial || (short &&
-      !captureShortDecision(engine, cfg, convId, extractProjectName(input), userText, meta.snippet))) {
+  const shortKind = short && !trivial && shortCapture(engine, cfg, convId, extractProjectName(input), userText, meta.snippet);
+  if (trivial || (short && !shortKind)) {
     skippedTurn(engine, convId, userText, meta.snippet, trivial);
     return false;
   }
@@ -296,10 +297,10 @@ function maybeAutoIngest(engine, cfg, input) {
 
   const sourceRef = meta.stepIndex !== null ? `${convId}#${meta.stepIndex}` : convId;
   const title = safeUserTitle.slice(0, 56);
-  const body = !short && assistantSnippet
+  const body = (!short || shortKind === "short-options") && assistantSnippet
     ? `**${ownerLabel}问题**：${safeUser}\n\n**回应摘要**：${assistantSnippet}`
     : `**${ownerLabel}记录**：${safeUser}`;
-  const { shouldIngest, decisionGap } = prepareTurn(engine, convId, userText, body, rawAssistantFull);
+  const { shouldIngest, decisionGap } = prepareTurn(engine, convId, userText, body, rawAssistantFull, shortKind);
   if (!shouldIngest) return false;
 
   engine.writeMemory({
@@ -314,7 +315,7 @@ function maybeAutoIngest(engine, cfg, input) {
     role: "user",
     source: "auto-ingest",
     decisionGap,
-    tags: ["auto-ingest", "antigravity", ...(short ? ["short-decision"] : [])],
+    tags: ["auto-ingest", "antigravity", ...(short ? [shortKind] : [])],
   });
   return true;
 }

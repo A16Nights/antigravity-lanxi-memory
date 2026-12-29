@@ -91,6 +91,8 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 - **`SessionStart`**: Automatically wakes permanent anchors, active goals, and top project memories.
 - **`PreInvocation`**: On-demand recall with `strict / balanced / loose` noise-suppression thresholds, periodic long-session archival reminders, and automatic synchronization with **[Soul.md](https://github.com/A16Nights/antigravity-soul-md)** per-persona memory toggles.
 
+For questions about past events or an item in a previous list, use `previewRole`, `previewRange` and the optional full `userRange` to verify the speaker and the quoted text. Enable `captureShortContext` under automatic episodic capture to retain selected short personal statements and brief option lists. Enable `captureShortDecisions` separately for replies such as “the second one”. Both default to off. See [recalling exact passages and later choices](docs/recall-history.md) for limits and examples in Chinese.
+
 ### 4. Tidal Starfield Visual Workbench (Sidecar + Web UI)
 - **Balanced Two-Row Header**: Clean title, status badges, and Azure Suite toolbar on row 1; 5 centered workspace tabs on row 2.
 - **🌌 Tidal Starfield**: Interactive concentric orbital Canvas graph with drag-pan, wheel-zoom, hover edge highlights, and visual linking.

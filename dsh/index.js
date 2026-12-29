@@ -241,7 +241,7 @@ export function createDshLanxiRuntime(config = {}) {
       }
       const cue = parseTemporalCue(query);
       const date = cue?.recordWindow;
-      const history = historyPlan(query,cue);
+      const history = historyPlan(query,cue,liveCfg);
       if (date || history) return computeBaseRecall(liveCfg,query,limit,maxChars,true,history);
       // Only cache ordinary recall. Pulse must follow window changes even on snapshot hits.
       const pulse = liveCfg.crossSessionPulse !== false

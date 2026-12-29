@@ -1,5 +1,6 @@
 import { formatCleanIngestText, capIngestText, prepareTurn, skippedTurn } from "../lib/ingest-text.mjs";
-import { captureShortDecision, resolveOwnerLabel } from "../lib/user-trail.mjs";
+import { shortCapture } from "../lib/short-context.mjs";
+import { resolveOwnerLabel } from "../lib/user-trail.mjs";
 import { recordSessionPulse } from "../lib/cross-session-pulse.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -147,8 +148,8 @@ export function createDshAutoIngestor(engine, opts = {}) {
     recordSessionPulse(engine.dataDir, cfg, { convId, userText, assistantText });
     const short = userText.length < 12;
     const trivial = TRIVIAL_RE.test(userText);
-    if (trivial || (short &&
-        !captureShortDecision(engine, cfg, convId, "", userText, assistantText))) {
+    const shortKind = short && !trivial && shortCapture(engine, cfg, convId, "", userText, assistantText);
+    if (trivial || (short && !shortKind)) {
       skippedTurn(engine, convId, userText, rawAssistant, trivial);
       return { ingested: false, reason: "trivial" };
     }
@@ -188,10 +189,10 @@ export function createDshAutoIngestor(engine, opts = {}) {
       }
     }
     const safeUserBody = formatCleanIngestText(safeUser, ingestLimit);
-    const body = !short && snippet
+    const body = (!short || shortKind === "short-options") && snippet
       ? `**${ownerLabel}问题**：${safeUserBody}\n\n**回应摘要**：${snippet}`
       : `**${ownerLabel}记录**：${safeUserBody}`;
-    const { shouldIngest, decisionGap } = prepareTurn(engine, convId, safeUser, body, rawAssistant);
+    const { shouldIngest, decisionGap } = prepareTurn(engine, convId, safeUser, body, rawAssistant, shortKind);
     if (!shouldIngest) return { ingested: false, reason: "duplicate" };
 
     engine.writeMemory({
@@ -202,7 +203,7 @@ export function createDshAutoIngestor(engine, opts = {}) {
       session_id: convId, source_ref: convId, role: "user",
       source: "auto-ingest",
       decisionGap,
-      tags: ["auto-ingest", "dsh", ...(short ? ["short-decision"] : [])],
+      tags: ["auto-ingest", "dsh", ...(short ? [shortKind] : [])],
     });
 
     // 达阈值自动整理 / 知识体检
