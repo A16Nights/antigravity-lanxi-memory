@@ -169,3 +169,28 @@ test("审查加固：亲密硬隔离、自动建目录、异常配置夹限与�
   assert.doesNotMatch(pulse, /&(?:lt|gt|amp|quot)?$/i);
   } finally {store.close();}
 });
+
+test("切窗速览同步 ownerLabel 自定义称呼，留空回退为用户", t => {
+  const { dataDir, cfg } = setup(t);
+  const { engine, save, store } = pulseSource(dataDir);
+  try {
+    const customCfg = { ...cfg, ownerLabel: "妈妈" };
+    save(customCfg, {
+      convId: "A",
+      project: "本地AI部署",
+      userText: "colab那我或许能用到24G显存的显卡，你觉得这个显存能做到什么程度",
+      assistantText: "24G 显存已经比本机 8G 跨了很大一个台阶啦",
+      nowSec: 1000,
+    });
+    const customPulse = getCrossSessionPulse(engine, customCfg, { convId: "B", userText: "继续", nowSec: 1120 });
+    assert.ok(customPulse);
+    assert.match(customPulse, /妈妈：colab/);
+    assert.doesNotMatch(customPulse, /用户：/);
+
+    const defaultPulse = getCrossSessionPulse(engine, { ...cfg, ownerLabel: "" }, { convId: "C", userText: "继续", nowSec: 1180 });
+    assert.ok(defaultPulse);
+    assert.match(defaultPulse, /用户：colab/);
+  } finally {
+    store.close();
+  }
+});
