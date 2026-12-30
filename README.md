@@ -31,7 +31,7 @@
 
 > [!TIP]
 > **核心记忆与召回能力一览（100% 本地零依赖 · 纯 Markdown + SQLite FTS5）**
-> - **跨会话无缝衔接**：支持跨窗口切换首轮自动速览近期动态，点名项目或话题时自动聚焦目标会话，也支持自然语言单轮拒引（「只看当前窗口」），同会话零额外上下文开销。[切窗聚焦说明](docs/pulse-focus.md)
+> - **跨会话速览**会在切换窗口时按有效的原始节点展示近期动态。可以点名项目或话题，也可以说「这轮只看当前窗口」。短句不会借用上一轮的回应或时间。[切窗聚焦与时效](docs/pulse-focus.md)
 > - **跨语言检索、隐含偏好与自然时间直查**：中英日常短句与简繁互查（含按需加载的 197 KiB 离线英文关联表）、按次开启英文拼音查中文姓名（`phoneticNames: true`）、隐含个人偏好与实际选择召回；支持直接用「昨天 / 前天 / 上周三 / 12月20号 / 上个月」按日期桶找回旧记忆，自动召回条目统一附带 `[YYYY-MM-DD]` 静态日期戳。[跨语言使用说明](docs/recall-assist.md) · [拼音检索说明](docs/recall-sounds.md) · [本地词表与许可](docs/language-data.md)
 > - **用户决策追踪、防误覆盖与来源校验**：自动拦截疑问、提案、临时例外与跨环境表述对长期规则的误覆盖；`cg_read` 支持定向回看邻近用户原话（`userTrail`）以及 `trace: "decision" | "sources"` 追查选择/改口演变（完整保留 `A → B → A`）、指定时点有效版本与磁盘引文漂移；潮汐星海同步提供「记忆详情 → 追踪」视图与可选短句补记开关。[决策与来源追踪](docs/decision-trace.md) · [定向用户片段](docs/user-trail.md) · [找回当时的选择和原话](docs/recall-history.md)
 > - **精准低噪检索、证据链与规则排期**：纯本地多子查询 RRF 融合、原文精确查找（`literal: true`）、严格项目限定（`strictProject: true`）、按段校验读取（`range` + `ifHash`）、四级证据充分度评估（`NONE / WEAK / PARTIAL / SUFFICIENT`），以及规则预约生效与撤销预览。[完整检索与排期说明](docs/pre-release.md)
@@ -95,6 +95,8 @@
   - **联动苍蓝魂匣（`soul-md`）人设记忆开关**：当当前生效人设卡关闭记忆功能时，自动静默跳过记忆注入与沉淀。
 
 遇到“我当时花了多少钱”“你上次列的第三项是什么”，可依据 `previewRole` 和 `previewRange` 核实那句话，也可按 `userRange` 回读完整的用户段。日常短句可在「潮汐维护 → 自动情景沉淀」开启 `captureShortContext`，需要保留“就第二个吧”时另开 `captureShortDecisions`。两项均默认关闭。[查看原话、改口及短句的适用范围](docs/recall-history.md)。
+
+询问「我买过哪些家具」一类的问题时，蓝汐也会找用户提过的具体物件。简短接话只有在指向足够明确时，才会附上一条标明指代未确认的旧原话。补充线索不会单独形成新记忆。
 
 ### 4. 原创「潮汐星海」可视化工作台（Sidecar + 独立 Web UI）
 - **两行居中对齐顶栏**：第一行集成标题、状态徽标与苍蓝套件标准工具栏，第二行居中排布五大功能标签页，视觉平衡清爽。
@@ -226,7 +228,7 @@ git clone https://github.com/A16Nights/antigravity-lanxi-memory.git ~/.gemini/co
      config:
        dataDir: ~/.dsh/lanxi-memory   # 独立数据目录，也可用 LANXI_DSH_DATA_DIR 环境变量指定
        uiPort: 39772                  # 星空 2.0 网页起始端口，冲突时自动顺延
-       autoRecall: true               # 自动静默召回（默认开启 KV-Safe 会话级快照锁，不击穿前缀缓存）
+       autoRecall: true               # 自动静默召回（默认复用有效的 KV-Safe 会话快照）
        autoRecallLimit: 5             # 自动召回条数上限
        autoOpenBrowser: true          # 打开星空界面时自动唤起系统浏览器
 
@@ -248,7 +250,7 @@ git clone https://github.com/A16Nights/antigravity-lanxi-memory.git ~/.gemini/co
 4. **内置双侧栏入口、自动收录与 KV-Safe 召回**：插件自带 DSH web client（`dsh/client.js`），无需额外依赖，点开即是独立的蓝汐星空 2.0 治理台页面（全屏嵌入，不耦合苍蓝琉璃）：
    - **左侧边栏入口 + 右侧边栏标签页**：左侧边栏「蓝汐记忆」星标图标，或右侧边栏点 `+` 固定「蓝汐记忆」常驻标签页，边聊边看星图；
    - **「左侧栏 / 右侧栏显示」实时开关**：治理台页顶栏与插件配置页均可 0 延迟切换，**即时生效、无需重启 DSH**，持久化至 `<dataDir>/dsh-ui-prefs.json`；
-   - **每轮自动收录 + KV-Safe 自动召回**：自动监听对话流完成情景收录、心事原典与 `intimate` 私密层本地零外发分流；自动召回默认启用 **KV-Safe 会话快照锁**，同会话内逐字节恒定复用，保住本地/云端模型 99% 前缀缓存命中率。
+   - **每轮自动收录与 KV-Safe 召回**。DSH 默认复用同一会话的普通召回段落。每轮按主键复查已展示的记录，来源和显示策略不变时保持原有字节。删改、归档、存疑、到期或替换生效后重新检索。切窗速览和历史提问单独处理。[复用边界](docs/pulse-focus.md)
 
 ### 方式二 · 通用纯 MCP 接入（DSH / Claude Desktop / Cursor / OpenCode）
 

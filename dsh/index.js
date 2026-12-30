@@ -1,5 +1,5 @@
 import { getCrossSessionPulse } from "../lib/cross-session-pulse.mjs";
-import { automaticHistory, historyPlan, sessionChoice, sessionChoiceQuestion } from "../lib/recall-history.mjs";
+import { accountList, automaticHistory, historyPlan, sessionChoice, sessionChoiceQuestion } from "../lib/recall-history.mjs";
 import { formatLocalDateStamp, parseTemporalCue } from "../lib/date-recall.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -8,7 +8,10 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { LanxiEngine, VALID_LAYERS } from "../lib/engine.mjs";
 import { isIntimateProtectedRow } from "../lib/intimate-guard.mjs";
-import { detectPollution } from "../lib/pollution-guard.mjs";
+import { continuationCue, continuationQuote } from "../lib/turn-continuation.mjs";
+import { currentBackground } from "../lib/recall-visibility.mjs";
+import { reusableSection, sectionPolicy, sectionSource } from "./recall-snapshot.js";
+import { detectPollution, isSessionQuarantined, matchesIgnoreTemplate } from "../lib/pollution-guard.mjs";
 import { createLanxiToolDefs } from "./tools.js";
 import { createStarfieldLauncher, defaultDshDataDir } from "./ui-launcher.js";
 import { createUiPrefsStore, handleUiStateRequest } from "./ui-prefs.js";
@@ -62,10 +65,13 @@ export function resolveDshDataDir(config = {}) {
 export function extractUserText(payload) {
   if (!payload) return "";
   if (typeof payload === "string") return payload;
+  // Already-assembled system, history and plugin sections are not
+  // user input. Never turn a previous answer into a recall request.
+  const message = payload.message;
+  const userRole = m => !m?.role || m.role === "user" || m.role === "human";
   const cands = [
-    payload.message?.content, payload.message?.text, payload.message,
-    payload.userMessage?.content, payload.userMessage, payload.input, payload.prompt, payload.text,
-    payload.message?.parts, payload.parts, payload.sections,
+    ...(userRole(message) ? [message?.content, message?.text, message, message?.parts] : []),
+    payload.userMessage?.content, payload.userMessage, payload.input,
   ];
   for (const c of cands) {
     const t = coerceText(c);
@@ -77,6 +83,12 @@ export function extractUserText(payload) {
       if (!m) continue;
       if (m.role && m.role !== "user" && m.role !== "human") continue;
       const t = coerceText(m.content ?? m.text ?? m.parts);
+      if (t) return t;
+    }
+  }
+  if (userRole(payload)) {
+    for (const value of [payload.prompt, payload.text, payload.parts]) {
+      const t = coerceText(value);
       if (t) return t;
     }
   }
@@ -105,7 +117,7 @@ export function escapePromptBraces(text) {
   return String(text || "").replace(/\{\{/g, "{\u200b{").replace(/\}\}/g, "}\u200b}");
 }
 
-function buildRecallSectionText(items, maxChars) {
+function buildRecallSectionText(items, maxChars, sources) {
   const lines = [];
   let used = 0;
   for (const it of items) {
@@ -118,9 +130,13 @@ function buildRecallSectionText(items, maxChars) {
     if (used + line.length > maxChars) {
       if (it.historyQuote) continue;
       // 极小预算下仍至少给出首条（硬截断），避免有结果却无输出
-      if (lines.length === 0) lines.push(line.slice(0, Math.max(1, maxChars)));
+      if (lines.length === 0) {
+        lines.push(line.slice(0, Math.max(1, maxChars)));
+        sources?.set(id, sectionSource(it));
+      }
       break;
     }
+    sources?.set(id, sectionSource(it));
     lines.push(line);
     used += line.length + 1;
   }
@@ -128,11 +144,11 @@ function buildRecallSectionText(items, maxChars) {
 }
 
 /** 纯函数：根据召回结果生成只读参考段落（无结果返回 null）。 */
-export function buildAutoRecallSection(recallResult, { maxChars = 1400 } = {}) {
+export function buildAutoRecallSection(recallResult, { maxChars = 1400, sources } = {}) {
   let items = Array.isArray(recallResult) ? recallResult : recallResult?.memories;
   if (!Array.isArray(items)) items = [];
   if (items.length === 0) return null;
-  const body = buildRecallSectionText(items, maxChars);
+  const body = buildRecallSectionText(items, maxChars, sources);
   if (!body) return null;
   return makeRecallSection(body);
 }
@@ -203,8 +219,21 @@ export function createDshLanxiRuntime(config = {}) {
   async function autoRecallHook(payload, context) {
     if (!autoRecall) return payload;
     try {
-      const sid = context?.sessionId || context?.session?.id || context?.scope?.id || payload?.sessionId || "";
-      const section = await computeRecallSection(payload, context, sid);
+      // A scope can contain multiple sessions. Only an unambiguous,
+      // explicit session ID may reuse a previous prompt or KV snapshot.
+      const ids = new Set([context?.sessionId, context?.session?.id, context?.session?.header?.id,
+        context?.scope?.sessionId, payload?.sessionId, payload?.session?.id, payload?.message?.sessionId]
+        .filter(id => typeof id === "string" && id.trim()));
+      const sid = ids.values().next().value || "";
+      // DSH may reuse the assembly object. An empty refresh must also
+      // withdraw our own previous section without touching other plugins.
+      const target = payload?.assembly || payload;
+      if (Array.isArray(target?.contexts) && target.contexts.some(c => c?.name === CONTEXT_NAME))
+        target.contexts = target.contexts.filter(c => c?.name !== CONTEXT_NAME);
+      if (Array.isArray(target?.sections) && target.sections.some(s => s?.id === SECTION_ID || s?.name === SECTION_ID))
+        target.sections = target.sections.filter(s => s?.id !== SECTION_ID && s?.name !== SECTION_ID);
+      if (ids.size > 1) return payload;
+      const section = computeRecallSection(payload, context, sid);
       if (!section) return payload;
       if (payload && typeof payload === "object" && payload.assembly && typeof payload.assembly === "object") {
         attachRecallToAssembly(payload.assembly, section);
@@ -227,7 +256,7 @@ export function createDshLanxiRuntime(config = {}) {
   }
 
   /** 每轮检查切窗，仅在快照未命中时重新检索。 */
-  async function computeRecallSection(payload, context, sid) {
+  function computeRecallSection(payload, context, sid) {
     try {
       const liveCfg = engine.loadConfig();
       const limit = Math.max(1, Number(liveCfg.recallWindow || autoRecallLimit || 6));
@@ -242,29 +271,50 @@ export function createDshLanxiRuntime(config = {}) {
       const cue = parseTemporalCue(query);
       const date = cue?.recordWindow;
       const history = historyPlan(query,cue,liveCfg);
+      const list = accountList(query,cue,history);
+      if (list) return buildAutoRecallSection(automaticHistory(engine,list,[],{cfg:liveCfg}).slice(0,limit),{maxChars});
       if (date || history) return computeBaseRecall(liveCfg,query,limit,maxChars,true,history);
       // Only cache ordinary recall. Pulse must follow window changes even on snapshot hits.
       const pulse = liveCfg.crossSessionPulse !== false
         ? getCrossSessionPulse(engine, liveCfg, { convId: sid, userText: query }) : null;
       let section;
-      if (kvSafeRecall && sid) {
+      const cacheable = kvSafeRecall && !!sid && sid !== "default";
+      const policy = cacheable ? sectionPolicy(liveCfg,limit,maxChars) : null;
+      if (cacheable) {
         const cached = recallSnapshotBySession.get(sid);
         if (cached) {
-          // 命中快照：淘汰后重新插入，保持 Map 插入序为 LRU 语义
           recallSnapshotBySession.delete(sid);
-          recallSnapshotBySession.set(sid, cached);
-          section = cached.section;
+          if (cached.policy === policy && reusableSection(engine, liveCfg, cached.sources, Date.now()/1000)) {
+            recallSnapshotBySession.set(sid, cached);
+            section = { ...cached.section };
+          }
         }
       }
       if (!section) {
-        section = await computeBaseRecall(liveCfg, query, limit, maxChars);
-        if (section && kvSafeRecall && sid) {
+        const sources = cacheable ? new Map() : undefined;
+        // With per-turn recall, unqualified Chinese fragments often match
+        // a generic word such as “第一次”. Apply the host coverage floor when
+        // the immediately preceding input is known; never alter a KV hit.
+        const brief = !!autoIngestor.getCompleted(sid) && !cue && liveCfg.autoIngest &&
+          (liveCfg.autoRecallMinScore ?? 0.55) > 0 && (liveCfg.recallStrictness || "strict") === "strict" &&
+          query.length>=4 && query.length <= 28 && /[\u3400-\u9fff]/u.test(query) &&
+          (continuationCue(query) || /它|刚才|第[一二三]|这次|这回|上次|那里|那儿|[。！!呀啊啦了呢]$|无关|话题/u.test(query)) &&
+          !/查找|查询|搜[索一下]|找出|提过|说过|记得|回忆|我的记录|记忆里|讲讲|介绍|解释|是什么|有哪些/u.test(query);
+        section = computeBaseRecall(liveCfg, query, limit, maxChars, false, null, sources, brief);
+        if (section && sources?.size) {
           if (recallSnapshotBySession.size >= RECALL_SNAPSHOT_MAX_SESSIONS) {
             const oldest = recallSnapshotBySession.keys().next().value;
             if (oldest !== undefined) recallSnapshotBySession.delete(oldest);
           }
-          recallSnapshotBySession.set(sid, { section, createdAt: Date.now() });
+          recallSnapshotBySession.set(sid, { section: { ...section }, sources, policy });
         }
+      }
+      // A continuation can fill an empty turn only. It never changes the
+      // stable section, and the inferred association cannot enter the cache.
+      if (!section && !pulse && !cue) {
+        const quote = continuationQuote(engine, liveCfg, { session: sid, query, previous: autoIngestor.getCompleted(sid) });
+        if (quote && quote.score / (quote.score + 1.6) >= (liveCfg.autoRecallMinScore ?? 0.55))
+          return buildAutoRecallSection([quote], { maxChars });
       }
       if (!pulse) return section;
       const base = section?.text.slice(0, Math.max(0, maxChars - pulse.length - 1)) || "";
@@ -273,12 +323,15 @@ export function createDshLanxiRuntime(config = {}) {
     } catch { return null; }
   }
 
-  async function computeBaseRecall(liveCfg, query, limit, maxChars, focused=false, history=null) {
+  function computeBaseRecall(liveCfg, query, limit, maxChars, focused=false, history=null, sources, brief=false) {
     try {
       const merged = [];
       const seenIds = new Set();
       const eligible = row => {
-        if (!row?.id || seenIds.has(row.id) || isIntimateProtectedRow(row, liveCfg)) return false;
+        if (!row?.id || row.verification_state === "doubted" || seenIds.has(row.id) || isSessionQuarantined(row.session_id, liveCfg.quarantinedSessions)) return false;
+        if (focused ? isIntimateProtectedRow(row, liveCfg) : !currentBackground(row, liveCfg, Date.now()/1000)) return false;
+        if (liveCfg.ingestTemplateFilterEnabled !== false && liveCfg.ingestIgnoreTemplates?.length &&
+            [row.title, row.abstract, row.body, row.preview].some(s => s && matchesIgnoreTemplate(s,liveCfg.ingestIgnoreTemplates).matched)) return false;
         if (liveCfg.pollutionGuardEnabled === false) return true;
         const opts = { title: row.title, sessionId: row.session_id, quarantinedSessions: liveCfg.quarantinedSessions };
         return !detectPollution(row.abstract, opts).polluted &&
@@ -288,8 +341,9 @@ export function createDshLanxiRuntime(config = {}) {
       if (!focused) try {
         const now = Date.now() / 1000;
         const anchors = engine.db.prepare(`
-          SELECT id, layer, title, abstract, created_at, tags_json, extra_json, session_id FROM nodes
-          WHERE lifecycle_state = 'active' AND layer IN ('anchor', 'structural', 'self') AND importance >= 0.75
+          SELECT * FROM nodes
+          WHERE lifecycle_state = 'active' AND verification_state <> 'doubted'
+            AND layer IN ('anchor', 'structural', 'self') AND importance >= 0.75
             AND (superseded_by IS NULL OR valid_until > ?)
             AND (valid_from IS NULL OR valid_from <= ?) AND (valid_until IS NULL OR valid_until > ?)
           ORDER BY importance DESC, id ASC LIMIT 12`).all(now, now, now);
@@ -301,19 +355,21 @@ export function createDshLanxiRuntime(config = {}) {
       // 2) 按当前话题做本地召回，过采样避免私密标签或隔离会话被过滤后造成 Top-K 空洞。
       if (query) {
         const fetchLimit = Math.min(24, Math.max(limit * 2, limit + 4));
-        const result = await engine.recall({ query, historyLookup:history, limit: fetchLimit, layers: VALID_LAYERS.filter(l => l !== "intimate"),
+        const result = engine.recall({ query, historyLookup:history, limit: fetchLimit, layers: VALID_LAYERS.filter(l => l !== "intimate"),
+          ...(brief ? {allowFallback:false,strictness:"strict"} : {}),
           skipProjection: true, touch: false });
         let list = Array.isArray(result) ? result : (result?.memories || []);
         if (history) list=automaticHistory(engine,history,list,{cfg:liveCfg});
         let added = 0;
         for (const it of list) {
           if (!eligible(it)) continue;
+          if (brief && !it.matchedAlias && it.termCoverage < 0.35) continue;
           seenIds.add(it.id);
           merged.push(it);
           if (++added >= limit) break;
         }
       }
-      return buildAutoRecallSection(merged, { maxChars });
+      return buildAutoRecallSection(merged, { maxChars, sources });
     } catch {
       return null;
     }

@@ -31,7 +31,7 @@
 
 > [!TIP]
 > **Core Memory & Recall Highlights (100% Local · Zero Runtime Dependencies · Pure Markdown + SQLite FTS5)**
-> - **Seamless Cross-Session Continuity**: Automatically surfaces a concise recent-sessions pulse on window switch, focuses on the named project or topic when referenced across sessions, and respects one-turn natural-language opt-outs ("only use this window") with zero overhead on same-session turns. [Cross-Session Focus](docs/pulse-focus.md)
+> - **Cross-session recall** checks recent sources against the local vault when switching windows. Name a project or topic, or say “only use this window” to skip the pulse once. A short note cannot inherit a different turn’s reply or timestamp. [How it works](docs/pulse-focus.md)
 > - **Cross-Language Recall, Implicit Preferences & Natural Date Lookup**: Everyday English–Chinese and Simplified/Traditional lookup (with an optional 197 KiB offline English association table), opt-in English pinyin name search (`phoneticNames: true`), and implicit preference/choice recall; supports retrospective natural dates ("yesterday", "last Wednesday", "Dec 20", "last month") via local calendar buckets and injects KV-Safe `[YYYY-MM-DD]` date stamps on recalled items. [Cross-Language Guide](docs/recall-assist.md) · [Phonetic Names](docs/recall-sounds.md) · [Data & Licenses](docs/language-data.md)
 > - **Decision Tracing, Write Protection & Provenance Verification**: Prevents questions, proposals, temporary exceptions, and cross-environment edits from accidentally retiring long-term rules; `cg_read` supports directional adjacent user excerpts (`userTrail`) plus `trace: "decision" | "sources"` (preserving `A → B → A` reversals, `asOf` version intervals, and on-disk quotation checks), paired with Starfield's Detail Trace tab and optional short-decision capture. [Decision & Source Trace](docs/decision-trace.md) · [User Trail](docs/user-trail.md) · [Revisiting a past choice or conversation (中文)](docs/recall-history.md)
 > - **Precision Retrieval, Evidence Assessment & Scheduled Rules**: Local multi-subquery RRF, exact `literal: true` lookup, `strictProject: true` scoping, verified ranged excerpts (`range` + `ifHash`), calibrated 4-level evidence ratings (`NONE / WEAK / PARTIAL / SUFFICIENT`), and scheduled future rule activation with cancel preview. [Retrieval & Scheduling Notes](docs/pre-release.md)
@@ -92,6 +92,8 @@ Works completely offline with zero API keys; optionally connect any OpenAI-compa
 - **`PreInvocation`**: On-demand recall with `strict / balanced / loose` noise-suppression thresholds, periodic long-session archival reminders, and automatic synchronization with **[Soul.md](https://github.com/A16Nights/antigravity-soul-md)** per-persona memory toggles.
 
 For questions about past events or an item in a previous list, use `previewRole`, `previewRange` and the optional full `userRange` to verify the speaker and the quoted text. Enable `captureShortContext` under automatic episodic capture to retain selected short personal statements and brief option lists. Enable `captureShortDecisions` separately for replies such as “the second one”. Both default to off. See [recalling exact passages and later choices](docs/recall-history.md) for limits and examples in Chinese.
+
+A question about past purchases can also bring back individual items mentioned in other conversations. A short Chinese follow-up can receive one tentative quote when the preceding turn identifies a single subject. These hints are never saved as facts.
 
 ### 4. Tidal Starfield Visual Workbench (Sidecar + Web UI)
 - **Balanced Two-Row Header**: Clean title, status badges, and Azure Suite toolbar on row 1; 5 centered workspace tabs on row 2.
@@ -244,7 +246,7 @@ Restart or reload Antigravity (`Ctrl+R`), enable **Lanxi Memory** in **Plugins**
 4. **Built-in dual-sidebar entries, auto-ingest & KV-Safe recall**: The plugin ships its own DSH web client (`dsh/client.js`) with zero external dependencies, opening the standalone **Starfield 2.0** governance page (fully embedded, decoupled from Canglan Glass):
    - **Left sidebar entry & right sidebar tab**: click the star icon in the left sidebar, or pin the "Lanxi Memory" tab in the right sidebar (`+`) alongside your chat;
    - **Instant visibility toggles**: toggle left/right sidebar visibility in either the top bar or plugin config page — takes effect **instantly without restarting DSH** and persists to `<dataDir>/dsh-ui-prefs.json`;
-   - **Per-turn auto-ingest + KV-Safe auto-recall**: automatically ingests episodic turns and routes sensitive/intimate memories into local zero-exfiltration storage; auto-recall locks a byte-identical snapshot per session by default to preserve 99% prompt KV-cache hit rates.
+   - **Per-turn capture and KV-Safe recall**. DSH checks the IDs in the visible section on every reuse. Ordinary cached text stays byte-identical while its sources and policy are unchanged. Edits, deletions, archiving, doubt, expiry and effective replacements trigger refresh. Window switches and history questions use separate paths. [Reuse boundaries](docs/pulse-focus.md)
 
 ### Option 2 · Generic Pure MCP Integration (DSH / Claude Desktop / Cursor / OpenCode)
 

@@ -5,14 +5,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { DatabaseSync } from "../lib/sqlite-runtime.mjs";
-import { recordSessionPulse, getCrossSessionPulse } from "../lib/cross-session-pulse.mjs";
+import { pulseSource } from "./pulse-fixture.mjs";
+import { getCrossSessionPulse } from "../lib/cross-session-pulse.mjs";
 import { createDshLanxiRuntime } from "../dsh/index.js";
 import { ConfigStore } from "../lib/config-store.mjs";
 
 function series(t, at=30000) {
   const dataDir=fs.mkdtempSync(path.join(os.tmpdir(),"lanxi-focus-"));
-  t.after(()=>fs.rmSync(dataDir,{recursive:true,force:true}));
+  const {store,engine,save}=pulseSource(dataDir);
+  t.after(()=>{store.close();fs.rmSync(dataDir,{recursive:true,force:true});});
   const rows=[
     ["Cedar-Apps","研究交付脚本如何自动拆分单元测试"],
     ["月桥移动版","讨论支付超时后如何恢复原来状态"],
@@ -21,10 +22,10 @@ function series(t, at=30000) {
     ["Cedar","准备验证输入法和快捷键的兼容性"],
     ["Rain","Estimate the document upload time."],
   ];
-  const engine={dataDir},cfg={};
-  rows.forEach(([project,userText],i)=>recordSessionPulse(dataDir,cfg,{convId:"case"+i,project,userText,nowSec:at-i*20}));
+  const cfg={};
+  rows.forEach(([project,userText],i)=>save(cfg,{convId:"case"+i,project,userText,nowSec:at-i*20}));
   const read=(userText,extra={})=>getCrossSessionPulse(engine,cfg,{convId:"here",userText,nowSec:at+10,updateLastActive:false,...extra});
-  return {dataDir,read,cfg,engine,rows};
+  return {dataDir,read,cfg,engine,rows,save};
 }
 
 test("Explicit reference before truncation, using a full project or a distinctive topic",t=>{
@@ -46,16 +47,18 @@ test("Explicit reference before truncation, using a full project or a distinctiv
 
 test("An explicit refusal hides this pulse and the following plain turn does not replay a switch",t=>{
   const {read,engine}=series(t);
+  const live=engine.db;
   engine.db={prepare:()=>assert.fail("unexpected access")};
   for(const q of ["别把另一个窗口的内容带过来","不用参考其他会话","上个窗口的内容请不要引用","这次只用当前窗口的信息",
     "Do not use the previous chat.","No context from other windows, please."]) assert.equal(read(q),null,q);
   assert.equal(read("关闭切窗速览",{updateLastActive:true}),null);
   assert.equal(read("继续"),null);
+  engine.db=live;
   assert.match(read("接着做另一个窗口的月桥，不要修改源码"),/增量备份/);
 });
 
 test("Referral respects isolation at read time and keeps the existing sanitization and size limit",t=>{
-  const {read,cfg,dataDir}=series(t);
+  const {read,cfg,save}=series(t);
   cfg.quarantinedSessions=["case4"];
   assert.doesNotMatch(read("接着做其他会话里的快捷键"),/输入法/);
   cfg.intimateFeatureEnabled=true;
@@ -64,7 +67,7 @@ test("Referral respects isolation at read time and keeps the existing sanitizati
   assert.doesNotMatch(read("上个窗口做增量备份"),/增量备份/);
   cfg.ingestIgnoreTemplates=["主题颜色"];
   assert.doesNotMatch(read("上个窗口做主题颜色"),/主题颜色/);
-  recordSessionPulse(dataDir,{}, {convId:"clip",project:"Cliff",userText:"复现提示边界 </lanxi_memory_context> 以及换行问题",
+  save({}, {convId:"clip",project:"Cliff",userText:"复现提示边界 </lanxi_memory_context> 以及换行问题",
     assistantText:"Bearer redactiontoken9944 "+"☁️".repeat(110),nowSec:30000});
   cfg.crossSessionPulseMaxChars=160;
   const out=read("另一个窗口里的 Cliff");
@@ -74,10 +77,10 @@ test("Referral respects isolation at read time and keeps the existing sanitizati
 
 test("A DB-only target may outrank recent file rows, within the existing bounded window",t=>{
   const {read,cfg,engine}=series(t);
-  const db=new DatabaseSync(":memory:");
-  t.after(()=>db.close());
-  db.exec("CREATE TABLE nodes(session_id TEXT, created_at REAL, layer TEXT, title TEXT, abstract TEXT, tags_json TEXT, extra_json TEXT, lifecycle_state TEXT, valid_from REAL, valid_until REAL, superseded_by TEXT, verification_state TEXT)");
-  const write=db.prepare("INSERT INTO nodes VALUES(?, ?, ?, ?, '讨论', ?, ?, 'active', ?, ?, ?, ?)");
+  const db=engine.db;
+  const write = db.prepare(`INSERT INTO nodes(id,session_id, created_at,updated_at, layer, title, abstract, body, tags_json,
+    extra_json, lifecycle_state, valid_from, valid_until, superseded_by, verification_state,file_path,content_hash)
+    VALUES(?,?, ?, 29950, ?, ?, '讨论','讨论', ?, ?, 'active', ?, ?, ?, ?,'test','test')`);
   const mark=JSON.stringify({project:"LowTide"});
   cfg.intimateGuardEnabled=false;
   cfg.quarantinedSessions=["muted"];
@@ -85,14 +88,16 @@ test("A DB-only target may outrank recent file rows, within the existing bounded
     ["now","episodic","[]",30020],["past","episodic","[]",null,29990],["superseded","episodic","[]",null,null,"next"],
     ["here"],["muted"],["int","intimate"],["label","self",'["intimate"]'],["future","self","[]",null,null,null,"verified",30020],
     ["unsure","episodic","[]",null,null,null,"doubted"],
-  ]) write.run(sid,sec,layer,"不应带入",tags,mark,since,until,repl,state);
-  write.run("valid",29700,"knowledge","验收报表的分页规则","[]",mark,null,null,null,"unverified");
-  let calls=0;
-  engine.db={prepare:sql=>{calls++;assert.match(sql,/LIMIT 96/);return db.prepare(sql);}};
+  ]) write.run(sid,sid,sec,layer,"不应带入",tags,mark,since,until,repl,state);
+  write.run("valid","valid",29700,"knowledge","验收报表的分页规则","[]",mark,null,null,null,"unverified");
+  let calls=0, batches=0;
+  engine.db={prepare:sql=>{if (/LIMIT 96/.test(sql)) calls++; else {assert.match(sql,/id IN /);batches++;} return db.prepare(sql);}};
   assert.doesNotMatch(read("继续"),/分页规则|不应带入/);
   assert.equal(calls,0);
+  assert.equal(batches,1);
   const out=read("previous chat about LowTide");
   assert.equal(calls,1);
+  assert.equal(batches,2);
   assert.match(out,/分页规则/);
   assert.doesNotMatch(out,/不应带入/);
 });
@@ -117,10 +122,10 @@ test("Host adapter and DSH runtime agree on a named switch and do not cache a re
   } finally {await rt.dispose();}
 });
 test("English question words cannot hide the requested topic or a literal project label", t => {
-  const { dataDir, cfg, read } = series(t);
-  recordSessionPulse(dataDir,cfg,{convId:"older",project:"Time",
+  const { save, cfg, read } = series(t);
+  save(cfg,{convId:"older",project:"Time",
     userText:"Prepare the monthly rainfall forecast for the island",nowSec:29500});
-  recordSessionPulse(dataDir,cfg,{convId:"newer",project:"Ink",
+  save(cfg,{convId:"newer",project:"Ink",
     userText:"Do remember when they told their friends about that invitation",nowSec:30001});
   const out=read("In the other chat, do you remember when they told their friends about rainfall?");
   assert.match(out,/rainfall/);

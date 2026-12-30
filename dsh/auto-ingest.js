@@ -1,6 +1,8 @@
 import { formatCleanIngestText, capIngestText, prepareTurn, skippedTurn } from "../lib/ingest-text.mjs";
 import { shortCapture } from "../lib/short-context.mjs";
 import { resolveOwnerLabel } from "../lib/user-trail.mjs";
+import { continuationSeconds } from "../lib/turn-continuation.mjs";
+import { observedAt, turnTimes } from "../lib/recall-visibility.mjs";
 import { recordSessionPulse } from "../lib/cross-session-pulse.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -94,19 +96,21 @@ const shortTitle = (text, n) => String(text || "").replace(/\s+/g, " ").slice(0,
 /** 每轮对话自动收录器：亲密内容进 intimate 层、原典内容进 self 层、其余进 episodic 层。 */
 export function createDshAutoIngestor(engine, opts = {}) {
   const pendingBySession = new Map();
-  const lastUserBySession = new Map();
+  // Keep a committed node ID only. Any skipped turn ends continuity.
+  const completed = new Map();
   const seenEvents = new WeakSet();
   const spawnWorkers = opts.spawnWorkers !== false;
 
   function ingestTurn(input) {
     try {
+      completed.delete(input?.sessionId);
       return ingestTurnInner(input);
     } catch {
       return { ingested: false, reason: "error" };
     }
   }
 
-  function ingestTurnInner({ sessionId, userText, assistantText }) {
+  function ingestTurnInner({ sessionId, userText, assistantText, userAt, replyAt, origin }) {
     const cfg = engine.loadConfig();
     if (cfg.autoIngest === false) return { ingested: false, reason: "disabled" };
     if (!userText) return { ingested: false, reason: "empty" };
@@ -123,7 +127,8 @@ export function createDshAutoIngestor(engine, opts = {}) {
     const ownerLabel = resolveOwnerLabel(cfg);
     const ingestLimit = Number.isFinite(Number(cfg.autoIngestMaxChars)) ? Math.floor(Number(cfg.autoIngestMaxChars)) : 0;
     const safeUser = capIngestText(redactSecrets(userText));
-    const rawAssistant = capIngestText(redactSecrets(assistantText || "").trim());
+    const staleReply = userAt != null && replyAt != null && observedAt(replyAt) < observedAt(userAt);
+    const rawAssistant = staleReply ? "" : capIngestText(redactSecrets(assistantText || "").trim());
     const combined = `${safeUser}\n${rawAssistant}`;
 
     // 亲密内容：完整保留双向原话进 intimate 层，不触发外部整理
@@ -139,16 +144,15 @@ export function createDshAutoIngestor(engine, opts = {}) {
           session_id: convId, source_ref: convId, role: "both",
           source: "intimate-ingest",
           tags: ["intimate", "verbatim", "no-organize", "dsh"],
-          extra: { verbatim: true, intimate: true, noOrganize: true },
+          extra: { verbatim: true, intimate: true, noOrganize: true, ...turnTimes(userAt,replyAt,!!rawAssistant,origin) },
         });
         return { ingested: true, layer: "intimate" };
       }
     }
 
-    recordSessionPulse(engine.dataDir, cfg, { convId, userText, assistantText });
     const short = userText.length < 12;
     const trivial = TRIVIAL_RE.test(userText);
-    const shortKind = short && !trivial && shortCapture(engine, cfg, convId, "", userText, assistantText);
+    const shortKind = short && !trivial && shortCapture(engine, cfg, convId, "", userText, rawAssistant);
     if (trivial || (short && !shortKind)) {
       skippedTurn(engine, convId, userText, rawAssistant, trivial);
       return { ingested: false, reason: "trivial" };
@@ -167,7 +171,7 @@ export function createDshAutoIngestor(engine, opts = {}) {
           session_id: convId, source_ref: convId, role: "both",
           source: "verbatim-ingest",
           tags: ["verbatim", "dsh", ...(Array.isArray(cfg.verbatimTags) ? cfg.verbatimTags : [])],
-          extra: { verbatim: true },
+          extra: { verbatim: true, ...turnTimes(userAt,replyAt,!!rawAssistant,origin) },
         });
         return { ingested: true, layer: "self" };
       }
@@ -192,10 +196,10 @@ export function createDshAutoIngestor(engine, opts = {}) {
     const body = (!short || shortKind === "short-options") && snippet
       ? `**${ownerLabel}问题**：${safeUserBody}\n\n**回应摘要**：${snippet}`
       : `**${ownerLabel}记录**：${safeUserBody}`;
-    const { shouldIngest, decisionGap } = prepareTurn(engine, convId, safeUser, body, rawAssistant, shortKind);
+    const { shouldIngest, decisionGap } = prepareTurn(engine, convId, safeUser, body, rawAssistant, shortKind, observedAt(userAt));
     if (!shouldIngest) return { ingested: false, reason: "duplicate" };
 
-    engine.writeMemory({
+    const written = engine.writeMemory({
       layer: "episodic",
       title: shortTitle(safeUser, 56),
       content: body,
@@ -203,8 +207,15 @@ export function createDshAutoIngestor(engine, opts = {}) {
       session_id: convId, source_ref: convId, role: "user",
       source: "auto-ingest",
       decisionGap,
+      extra: turnTimes(userAt, replyAt, Boolean((!short || shortKind === "short-options") && snippet), origin),
       tags: ["auto-ingest", "dsh", ...(short ? [shortKind] : [])],
     });
+
+    if (convId !== "default" && written?.id && written.committed && !written.deduplicated) {
+      if (completed.size >= MAX_PENDING) completed.delete(completed.keys().next().value);
+      completed.set(convId, { id: written.id, at: observedAt(userAt) });
+    }
+    recordSessionPulse(engine, cfg, { convId, written, userText, assistantText });
 
     // 达阈值自动整理 / 知识体检
     if (spawnWorkers && !maybeSpawnAutoOrganize(engine, cfg)) maybeSpawnAutoKnowledgeAudit(engine, cfg);
@@ -244,41 +255,73 @@ export function createDshAutoIngestor(engine, opts = {}) {
       if (!event || typeof event !== "object" || seenEvents.has(event)) return undefined;
       seenEvents.add(event);
       const data = event.data;
+      if ([event.sessionId, data?.sessionId, data?.message?.sessionId]
+        .some(id => typeof id === "string" && id && id !== sessionId)) return undefined;
       if (event.type === "user/message") {
-        const src = data?.source;
-        if (src && ((src.kind && src.kind !== "user") || src.form === "relay")) return undefined;
+        const pending = pendingBySession.get(sessionId);
+        if (pendingBySession.delete(sessionId)) completed.delete(sessionId);
+        const src = data?.source ?? data?.message?.source;
+        if (src && ((src.kind && src.kind !== "user") || src.form === "relay")) {
+          completed.delete(sessionId);
+          return undefined;
+        }
         const text = extractContentText(data?.message?.content ?? data?.content ?? data?.text);
-        if (!text) return undefined;
+        if (!text) { completed.delete(sessionId); return undefined; }
         if (pendingBySession.size >= MAX_PENDING && !pendingBySession.has(sessionId)) {
-          pendingBySession.delete(pendingBySession.keys().next().value);
+          const oldest = pendingBySession.keys().next().value;
+          completed.delete(oldest);
+          pendingBySession.delete(oldest);
         }
-        pendingBySession.set(sessionId, text);
-        if (lastUserBySession.size >= MAX_PENDING && !lastUserBySession.has(sessionId)) {
-          lastUserBySession.delete(lastUserBySession.keys().next().value);
-        }
-        lastUserBySession.set(sessionId, text);
+        const hostUserAt = data?.message?.timestamp ?? event.timestamp;
+        const messageId = data?.message?.id ?? data?.messageId;
+        const repeated = pending && pending.userText === text && messageId != null && pending.messageId === messageId;
+        pendingBySession.set(sessionId, {
+          userText: text, messageId,
+          userAt: repeated ? pending.userAt : observedAt(hostUserAt),
+          hostUserAt: repeated ? pending.hostUserAt : hostUserAt,
+          overlap: repeated ? pending.overlap : !!pending,
+        });
       } else if (event.type === "assistant/message") {
         const text = extractContentText(data?.message?.content ?? data?.content);
         if (!text || !pendingBySession.has(sessionId)) return undefined;
-        const userText = pendingBySession.get(sessionId);
+        const { userText, userAt, messageId, hostUserAt, overlap } = pendingBySession.get(sessionId);
+        const replyTo = data?.message?.replyTo ?? data?.replyTo ?? data?.message?.parentId ?? data?.parentId;
+        const replyAt = data?.message?.timestamp ?? event.timestamp;
+        const hasParent = messageId != null && messageId !== "" && replyTo !== "" &&
+          ["string", "number"].includes(typeof replyTo);
+        if (hasParent && String(replyTo) !== String(messageId)) return undefined;
+        if (replyAt != null && observedAt(replyAt) < userAt) return undefined;
         pendingBySession.delete(sessionId);
-        ingestTurn({ sessionId, userText, assistantText: text });
+        // No parent for two pending users: keep only the known statement.
+        const unbound = (overlap || sessionId === "default" || replyTo != null) && !hasParent;
+        const assistantText = unbound ? "" : text;
+        const origin = {hostUserAt, messageId, responseId:data?.message?.id ?? data?.messageId};
+        ingestTurn({ sessionId, userText, assistantText, userAt, replyAt, origin });
+        if (unbound) completed.delete(sessionId);
       }
     } catch {}
     return undefined;
   }
 
   function getLastUserText(sessionId) {
-    if (sessionId && lastUserBySession.has(sessionId)) return lastUserBySession.get(sessionId);
-    let last = "";
-    for (const v of lastUserBySession.values()) last = v;
-    return last;
+    // Only an outstanding prompt can supply the host's missing user
+    // message. Do not replay a previous question after a reply or deletion.
+    const pending = sessionId && sessionId !== "default" && pendingBySession.get(sessionId);
+    const age = Date.now() / 1000 - pending?.userAt;
+    return pending && age >= 0 && age <= continuationSeconds ? pending.userText : "";
   }
 
   return {
     handleSessionEvent,
     ingestTurn,
     getLastUserText,
-    clear: () => { pendingBySession.clear(); lastUserBySession.clear(); },
+    getCompleted(sessionId) {
+      const head = completed.get(sessionId);
+      if (!head) return;
+      const elapsed = Date.now() / 1000 - head.at;
+      if (elapsed >= 0 && elapsed <= continuationSeconds) return head;
+      completed.delete(sessionId);
+    },
+    clear: () => { pendingBySession.clear(); completed.clear(); },
   };
 }

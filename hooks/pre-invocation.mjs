@@ -1,3 +1,4 @@
+import { continuationQuote, previousTurn } from "../lib/turn-continuation.mjs";
 import { getCrossSessionPulse } from "../lib/cross-session-pulse.mjs";
 import path from "node:path";
 import { LanxiEngine } from "../lib/engine.mjs";
@@ -8,9 +9,9 @@ import {
   isPersonaMemoryDisabled,
 } from "../lib/recall-filter.mjs";
 import { formatDynamicRecallBlock } from "../lib/kv-inject.mjs";
-import { automaticHistory, historyPlan, sessionChoice, sessionChoiceQuestion } from "../lib/recall-history.mjs";
+import { accountList, automaticHistory, historyPlan, sessionChoice, sessionChoiceQuestion } from "../lib/recall-history.mjs";
 import { parseTemporalCue } from "../lib/date-recall.mjs";
-import { detectPollution, RecallDedupStore } from "../lib/pollution-guard.mjs";
+import { detectPollution, isSessionQuarantined, RecallDedupStore } from "../lib/pollution-guard.mjs";
 import { detectIntimateContent, isIntimateProtectedRow } from "../lib/intimate-guard.mjs";
 
 async function readStdin() {
@@ -27,14 +28,15 @@ function extractProjectName(input) {
   return base.length >= 2 ? base : "";
 }
 
-function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", turnCount = 1 } = {}) {
+function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", turnCount = 1, previous } = {}) {
   const maxInjectChars = Math.max(
     200,
     Number(cfg.maxInjectChars || cfg.autoRecallMaxChars || cfg.recallMaxChars || 2800)
   );
   const rawTemporalCue = parseTemporalCue(userText);
   const sessionOnly = sessionChoiceQuestion(userText);
-  const history = historyPlan(userText,rawTemporalCue,cfg);
+  const ordinary = historyPlan(userText,rawTemporalCue,cfg);
+  const history = (!sessionOnly && accountList(userText,rawTemporalCue,ordinary)) || ordinary;
   const focused = rawTemporalCue?.recordWindow || history || sessionOnly;
   const pulseBlock = focused ? "" : getCrossSessionPulse(engine, cfg, { convId, userText });
   const boundaryMode = cfg.contextBoundaryMode || "neutral";
@@ -50,7 +52,9 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
   // A very short, explicit question can only use an exact optional short
   // note here. A miss must not turn into unrestricted ambient retrieval.
   const briefOnly = !gate.allow && !sessionOnly && !!history?.brief;
-  if (!gate.allow && !sessionOnly && !briefOnly) return pulseOnly();
+  const allowContinuation = previous && !focused && !rawTemporalCue && !pulseBlock;
+  const dependentOnly = !gate.allow && !sessionOnly && !briefOnly && !history?.list;
+  if (dependentOnly && !allowContinuation) return pulseOnly();
 
   let cleanedQuery = gate.cleaned || cleanRecallQuery(userText);
   if (rawTemporalCue?.recordWindow) cleanedQuery = userText;
@@ -69,7 +73,7 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
       ? Math.min(30, window + excludeIds.size + 4)
       : window;
 
-  let hits = briefOnly ? [] : sessionOnly ? sessionChoice(engine,cfg,convId,project||"",undefined,excludeIds) : engine.recall({
+  let hits = briefOnly || dependentOnly || history?.list ? [] : sessionOnly ? sessionChoice(engine,cfg,convId,project||"",undefined,excludeIds) : engine.recall({
     historyLookup:history,
     query: cleanedQuery,
     layers: ["structural", "knowledge", "episodic", "goals", "unresolved"],
@@ -85,7 +89,7 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
 
   if (history) hits=automaticHistory(engine,briefOnly ? {brief:history.brief,briefOnly:true} : history,hits,{cfg,project,excludeIds});
 
-  const idHits = focused ? [] : engine
+  const idHits = focused || dependentOnly ? [] : engine
     .recall({
       query: cleanedQuery,
       layers: ["anchor", "self"],
@@ -111,7 +115,7 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
     cfg.intimateFeatureEnabled === true &&
     cfg.intimateGuardEnabled !== false &&
     detectIntimateContent(userText, cfg.intimatePatterns).matched;
-  if (!focused && allowIntimateRecall) {
+  if (!focused && !dependentOnly && allowIntimateRecall) {
     const intimateHits = engine.recall({
       query: cleanedQuery,
       layers: ["intimate"],
@@ -128,11 +132,12 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
   }
   for (const item of [...idHits, ...(Array.isArray(hits) ? hits : [])]) {
     if (!item || !item.id || seenIds.has(item.id)) continue;
+    if (item.verification_state === "doubted" || isSessionQuarantined(item.session_id, quarantinedSessions)) continue;
     if (!allowIntimateRecall && isIntimateProtectedRow(item, cfg)) continue;
     seenIds.add(item.id);
     merged.push(item);
   }
-  const kept = filterRecallResults(merged, {
+  const filter = {
     minScore: typeof cfg.autoRecallMinScore === "number" ? cfg.autoRecallMinScore : 0.55,
     maxChars: maxInjectChars,
     maxItems: window,
@@ -141,15 +146,22 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
     quarantinedSessions,
     excludeIds,
     verbatimTags: cfg.verbatimTags,
-  });
+  };
+  let kept = filterRecallResults(merged, filter);
 
   // Also search incremental-synced external knowledge sources (if configured)
-  const rawExtHits = focused ? [] : engine.searchExternalKnowledge(cleanedQuery, { project, limit: 2 });
+  const rawExtHits = focused || dependentOnly ? [] : engine.searchExternalKnowledge(cleanedQuery, { project, limit: 2 });
   const extHits = pollutionGuard
     ? (Array.isArray(rawExtHits) ? rawExtHits : []).filter(
         (h) => !detectPollution(String(h?.preview || h?.abstract || ""), { title: h?.title || "" }).polluted
       )
     : rawExtHits;
+
+  // Never replace an ordinary hit, a focused lookup, or a window switch.
+  if (allowContinuation && !kept.length && !extHits?.length) {
+    const quote = continuationQuote(engine, cfg, { session: convId, project, query: userText, previous, excludeIds });
+    if (quote) kept = filterRecallResults([quote], filter);
+  }
 
   const block = formatDynamicRecallBlock({
     items: kept,
@@ -178,6 +190,7 @@ function main(input) {
     const convId = input.conversationId || "default";
     const userText = String(input.lastUserInput || "").trim();
 
+    const previous = cfg.autoRecall && cfg.autoIngest ? previousTurn(engine, convId, userText) : null;
     const turnState = engine.recordTurnAndCheck(convId, userText);
     if (!turnState.isNewUserTurn) {
       return {};
@@ -194,6 +207,7 @@ function main(input) {
         const block = buildAutoRecallBlock(engine, cfg, userText, extractProjectName(input), {
           convId,
           turnCount: turnState.turnCount,
+          previous,
         });
         if (block) parts.push(block);
       }
