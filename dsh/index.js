@@ -8,7 +8,8 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { LanxiEngine, VALID_LAYERS } from "../lib/engine.mjs";
 import { isIntimateProtectedRow } from "../lib/intimate-guard.mjs";
-import { continuationCue, continuationQuote } from "../lib/turn-continuation.mjs";
+import { casualSubject } from "../lib/turn-variants.mjs";
+import { continuationCue, continuationQuote, currentNames } from "../lib/turn-continuation.mjs";
 import { currentBackground } from "../lib/recall-visibility.mjs";
 import { reusableSection, sectionPolicy, sectionSource } from "./recall-snapshot.js";
 import { detectPollution, isSessionQuarantined, matchesIgnoreTemplate } from "../lib/pollution-guard.mjs";
@@ -272,7 +273,7 @@ export function createDshLanxiRuntime(config = {}) {
       const date = cue?.recordWindow;
       const history = historyPlan(query,cue,liveCfg);
       const list = accountList(query,cue,history);
-      if (list) return buildAutoRecallSection(automaticHistory(engine,list,[],{cfg:liveCfg}).slice(0,limit),{maxChars});
+      if (list) return buildAutoRecallSection(automaticHistory(engine,list,[],{cfg:liveCfg,limit}).slice(0,limit),{maxChars});
       if (date || history) return computeBaseRecall(liveCfg,query,limit,maxChars,true,history);
       // Only cache ordinary recall. Pulse must follow window changes even on snapshot hits.
       const pulse = liveCfg.crossSessionPulse !== false
@@ -284,14 +285,14 @@ export function createDshLanxiRuntime(config = {}) {
         const cached = recallSnapshotBySession.get(sid);
         if (cached) {
           recallSnapshotBySession.delete(sid);
-          if (cached.policy === policy && reusableSection(engine, liveCfg, cached.sources, Date.now()/1000)) {
+          if (cached.policy === policy && reusableSection(engine, liveCfg, cached.sources, Date.now()/1000, cached.names)) {
             recallSnapshotBySession.set(sid, cached);
             section = { ...cached.section };
           }
         }
       }
       if (!section) {
-        const sources = cacheable ? new Map() : undefined;
+        const snapshot = cacheable ? { sources: new Map(), names: new Set() } : undefined;
         // With per-turn recall, unqualified Chinese fragments often match
         // a generic word such as “第一次”. Apply the host coverage floor when
         // the immediately preceding input is known; never alter a KV hit.
@@ -300,13 +301,15 @@ export function createDshLanxiRuntime(config = {}) {
           query.length>=4 && query.length <= 28 && /[\u3400-\u9fff]/u.test(query) &&
           (continuationCue(query) || /它|刚才|第[一二三]|这次|这回|上次|那里|那儿|[。！!呀啊啦了呢]$|无关|话题/u.test(query)) &&
           !/查找|查询|搜[索一下]|找出|提过|说过|记得|回忆|我的记录|记忆里|讲讲|介绍|解释|是什么|有哪些/u.test(query);
-        section = computeBaseRecall(liveCfg, query, limit, maxChars, false, null, sources, brief);
-        if (section && sources?.size) {
+        const casual = !cue && liveCfg.autoIngest && (liveCfg.autoRecallMinScore ?? 0.55) > 0 &&
+          (liveCfg.recallStrictness || "strict") === "strict" && casualSubject(query);
+        section = computeBaseRecall(liveCfg, query, limit, maxChars, false, null, snapshot, brief, casual);
+        if (section && snapshot?.sources.size) {
           if (recallSnapshotBySession.size >= RECALL_SNAPSHOT_MAX_SESSIONS) {
             const oldest = recallSnapshotBySession.keys().next().value;
             if (oldest !== undefined) recallSnapshotBySession.delete(oldest);
           }
-          recallSnapshotBySession.set(sid, { section: { ...section }, sources, policy });
+          recallSnapshotBySession.set(sid, { section: { ...section }, ...snapshot, policy });
         }
       }
       // A continuation can fill an empty turn only. It never changes the
@@ -323,7 +326,7 @@ export function createDshLanxiRuntime(config = {}) {
     } catch { return null; }
   }
 
-  function computeBaseRecall(liveCfg, query, limit, maxChars, focused=false, history=null, sources, brief=false) {
+  function computeBaseRecall(liveCfg, query, limit, maxChars, focused=false, history=null, snapshot, brief=false, casual=false) {
     try {
       const merged = [];
       const seenIds = new Set();
@@ -360,16 +363,21 @@ export function createDshLanxiRuntime(config = {}) {
           skipProjection: true, touch: false });
         let list = Array.isArray(result) ? result : (result?.memories || []);
         if (history) list=automaticHistory(engine,history,list,{cfg:liveCfg});
+        const allowName = !focused && currentNames(engine, liveCfg, snapshot?.names);
         let added = 0;
         for (const it of list) {
           if (!eligible(it)) continue;
           if (brief && !it.matchedAlias && it.termCoverage < 0.35) continue;
+          if (casual && it.layer==="episodic" && !it.matchedAlias && !it.protected &&
+            it.verification_state!=="verified" && it.termCoverage < 0.35 &&
+            !(it.termCoverage >= 0.2 && it.score >= 1)) continue;
+          if (allowName && !allowName(it)) continue;
           seenIds.add(it.id);
           merged.push(it);
           if (++added >= limit) break;
         }
       }
-      return buildAutoRecallSection(merged, { maxChars, sources });
+      return buildAutoRecallSection(merged, { maxChars, sources: snapshot?.sources });
     } catch {
       return null;
     }

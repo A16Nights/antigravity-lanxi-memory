@@ -1,4 +1,4 @@
-import { continuationQuote, previousTurn } from "../lib/turn-continuation.mjs";
+import { continuationQuote, currentNames, previousTurn } from "../lib/turn-continuation.mjs";
 import { getCrossSessionPulse } from "../lib/cross-session-pulse.mjs";
 import path from "node:path";
 import { LanxiEngine } from "../lib/engine.mjs";
@@ -53,7 +53,7 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
   // note here. A miss must not turn into unrestricted ambient retrieval.
   const briefOnly = !gate.allow && !sessionOnly && !!history?.brief;
   const allowContinuation = previous && !focused && !rawTemporalCue && !pulseBlock;
-  const dependentOnly = !gate.allow && !sessionOnly && !briefOnly && !history?.list;
+  const dependentOnly = !gate.allow && !sessionOnly && !briefOnly && !history?.list && !history?.timeline;
   if (dependentOnly && !allowContinuation) return pulseOnly();
 
   let cleanedQuery = gate.cleaned || cleanRecallQuery(userText);
@@ -73,7 +73,7 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
       ? Math.min(30, window + excludeIds.size + 4)
       : window;
 
-  let hits = briefOnly || dependentOnly || history?.list ? [] : sessionOnly ? sessionChoice(engine,cfg,convId,project||"",undefined,excludeIds) : engine.recall({
+  let hits = briefOnly || dependentOnly || history?.list || history?.timeline ? [] : sessionOnly ? sessionChoice(engine,cfg,convId,project||"",undefined,excludeIds) : engine.recall({
     historyLookup:history,
     query: cleanedQuery,
     layers: ["structural", "knowledge", "episodic", "goals", "unresolved"],
@@ -87,7 +87,7 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
     skipProjection: true,
   });
 
-  if (history) hits=automaticHistory(engine,briefOnly ? {brief:history.brief,briefOnly:true} : history,hits,{cfg,project,excludeIds});
+  if (history) hits=automaticHistory(engine,briefOnly ? {brief:history.brief,briefOnly:true} : history,hits,{cfg,project,excludeIds,limit:window});
 
   const idHits = focused || dependentOnly ? [] : engine
     .recall({
@@ -130,10 +130,12 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
       hits.push(...intimateHits);
     }
   }
+  const allowName = !focused && currentNames(engine, cfg);
   for (const item of [...idHits, ...(Array.isArray(hits) ? hits : [])]) {
     if (!item || !item.id || seenIds.has(item.id)) continue;
     if (item.verification_state === "doubted" || isSessionQuarantined(item.session_id, quarantinedSessions)) continue;
     if (!allowIntimateRecall && isIntimateProtectedRow(item, cfg)) continue;
+    if (allowName && !allowName(item)) continue;
     seenIds.add(item.id);
     merged.push(item);
   }

@@ -1,6 +1,7 @@
 // Keep the KV prefix exactly stable while its displayed sources are current.
 // No source text or configuration secrets are kept in the dependency map.
 import { memoryProject, parseNodeExtra, safeJsonParse, sha256Short } from "../lib/engine-utils.mjs";
+import { currentNames } from "../lib/turn-continuation.mjs";
 import { currentBackground } from "../lib/recall-visibility.mjs";
 
 export function sectionPolicy(cfg, limit, maxChars) {
@@ -49,21 +50,34 @@ export function sectionSource(row) {
   );
 }
 
-export function reusableSection(engine, cfg, sources, at) {
+export function reusableSection(engine, cfg, sources, at, names) {
   if (!sources.size || engine.sqliteStore?.schemaVersionMismatch) return false;
   // Cross-process writes and a time boundary with no intervening write both
   // matter. Batch only the IDs that survived the final character budget.
   const ids = Array.from(sources.keys());
+  // A separate record may have superseded a name without touching any
+  // displayed row. Fetch the body only for those (at most two) displayed
+  // introductions. The ordinary snapshot query is otherwise unchanged.
+  const named = names?.size ? ids.filter((id) => names.has(id)) : [];
+  const body = named.length
+    ? `, CASE WHEN id IN (${named.map(() => "?").join(",")}) AND length(body)<=4800 THEN body END AS body`
+    : "";
+  const allowName = named.length && currentNames(engine, cfg, undefined, at);
   const rows = engine.db
     .prepare(
       `SELECT id, content_hash, layer, role, source, session_id, created_at,
     title, abstract, importance, protected, verification_state, lifecycle_state,
-    valid_from, valid_until, superseded_by, tags_json, aliases_json, extra_json
+    valid_from, valid_until, superseded_by, tags_json, aliases_json, extra_json${body}
     FROM nodes WHERE id IN (${ids.map(() => "?").join(",")})`
     )
-    .all(...ids);
+    .all(...named, ...ids);
   return (
     rows.length === ids.length &&
-    rows.every((row) => currentBackground(row, cfg, at) && sectionSource(row) === sources.get(row.id))
+    rows.every(
+      (row) =>
+        currentBackground(row, cfg, at) &&
+        sectionSource(row) === sources.get(row.id) &&
+        (!allowName || !names.has(row.id) || allowName(row, true))
+    )
   );
 }

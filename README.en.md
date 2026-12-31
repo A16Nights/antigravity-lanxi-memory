@@ -95,6 +95,8 @@ For questions about past events or an item in a previous list, use `previewRole`
 
 A question about past purchases can also bring back individual items mentioned in other conversations. A short Chinese follow-up can receive one tentative quote when the preceding turn identifies a single subject. These hints are never saved as facts.
 
+Ask “How has my violin changed over time?” to bring back up to three dated user quotes. Questions about counts, spending or sequence can also recover a more specific statement from a matched conversation. Short Chinese follow-ups can use selected alternate terms and a name explicitly given by the user. Conflicting names or a rename can block the link. See [evidence, follow-ups and long-term recall](docs/recall-continuity.md) for examples and limitations in Chinese.
+
 ### 4. Tidal Starfield Visual Workbench (Sidecar + Web UI)
 - **Balanced Two-Row Header**: Clean title, status badges, and Azure Suite toolbar on row 1; 5 centered workspace tabs on row 2.
 - **🌌 Tidal Starfield**: Interactive concentric orbital Canvas graph with drag-pan, wheel-zoom, hover edge highlights, and visual linking.
