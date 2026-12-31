@@ -162,7 +162,11 @@ function buildAutoRecallBlock(engine, cfg, userText, project, { convId = "", tur
   // Never replace an ordinary hit, a focused lookup, or a window switch.
   if (allowContinuation && !kept.length && !extHits?.length) {
     const quote = continuationQuote(engine, cfg, { session: convId, project, query: userText, previous, excludeIds });
-    if (quote) kept = filterRecallResults([quote], filter);
+    if (quote) {
+      const basis = quote.basisQuote;
+      const items = filterRecallResults(basis ? [basis, quote] : [quote], filter);
+      if (!basis || items[0]?.id === basis.id) kept = items;
+    }
   }
 
   const block = formatDynamicRecallBlock({

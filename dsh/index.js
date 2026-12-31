@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { LanxiEngine, VALID_LAYERS } from "../lib/engine.mjs";
 import { isIntimateProtectedRow } from "../lib/intimate-guard.mjs";
 import { casualSubject } from "../lib/turn-variants.mjs";
-import { continuationCue, continuationQuote, currentNames } from "../lib/turn-continuation.mjs";
+import { continuationCue, continuationQuote, currentNames, openingIntent, openingQuote } from "../lib/turn-continuation.mjs";
 import { currentBackground } from "../lib/recall-visibility.mjs";
 import { reusableSection, sectionPolicy, sectionSource } from "./recall-snapshot.js";
 import { detectPollution, isSessionQuarantined, matchesIgnoreTemplate } from "../lib/pollution-guard.mjs";
@@ -279,6 +279,12 @@ export function createDshLanxiRuntime(config = {}) {
       const pulse = liveCfg.crossSessionPulse !== false
         ? getCrossSessionPulse(engine, liveCfg, { convId: sid, userText: query }) : null;
       let section;
+      // Fixed anchors consume slots, but do not answer the current turn.
+      // The saved prefix never contains a tentative association.
+      let room = 0;
+      const prior = autoIngestor.getCompleted(sid);
+      const opening = !pulse && sid && sid !== "default" && !prior && liveCfg.autoIngest &&
+        (liveCfg.autoRecallMinScore ?? 0.55) > 0 && (liveCfg.recallStrictness || "strict") === "strict" && openingIntent(query);
       const cacheable = kvSafeRecall && !!sid && sid !== "default";
       const policy = cacheable ? sectionPolicy(liveCfg,limit,maxChars) : null;
       if (cacheable) {
@@ -288,23 +294,25 @@ export function createDshLanxiRuntime(config = {}) {
           if (cached.policy === policy && reusableSection(engine, liveCfg, cached.sources, Date.now()/1000, cached.names)) {
             recallSnapshotBySession.set(sid, cached);
             section = { ...cached.section };
+            room = cached.room;
           }
         }
       }
       if (!section) {
-        const snapshot = cacheable ? { sources: new Map(), names: new Set() } : undefined;
+        const snapshot = cacheable ? { sources: new Map(), names: new Set() } : {};
         // With per-turn recall, unqualified Chinese fragments often match
         // a generic word such as “第一次”. Apply the host coverage floor when
         // the immediately preceding input is known; never alter a KV hit.
-        const brief = !!autoIngestor.getCompleted(sid) && !cue && liveCfg.autoIngest &&
+        const brief = !!prior && !cue && liveCfg.autoIngest &&
           (liveCfg.autoRecallMinScore ?? 0.55) > 0 && (liveCfg.recallStrictness || "strict") === "strict" &&
           query.length>=4 && query.length <= 28 && /[\u3400-\u9fff]/u.test(query) &&
           (continuationCue(query) || /它|刚才|第[一二三]|这次|这回|上次|那里|那儿|[。！!呀啊啦了呢]$|无关|话题/u.test(query)) &&
           !/查找|查询|搜[索一下]|找出|提过|说过|记得|回忆|我的记录|记忆里|讲讲|介绍|解释|是什么|有哪些/u.test(query);
         const casual = !cue && liveCfg.autoIngest && (liveCfg.autoRecallMinScore ?? 0.55) > 0 &&
           (liveCfg.recallStrictness || "strict") === "strict" && casualSubject(query);
-        section = computeBaseRecall(liveCfg, query, limit, maxChars, false, null, snapshot, brief, casual);
-        if (section && snapshot?.sources.size) {
+        section = computeBaseRecall(liveCfg, query, limit, maxChars, false, null, snapshot, brief, casual, opening);
+        room = section ? (snapshot.room || 0) : limit;
+        if (section && snapshot.sources?.size) {
           if (recallSnapshotBySession.size >= RECALL_SNAPSHOT_MAX_SESSIONS) {
             const oldest = recallSnapshotBySession.keys().next().value;
             if (oldest !== undefined) recallSnapshotBySession.delete(oldest);
@@ -312,12 +320,21 @@ export function createDshLanxiRuntime(config = {}) {
           recallSnapshotBySession.set(sid, { section: { ...section }, ...snapshot, policy });
         }
       }
-      // A continuation can fill an empty turn only. It never changes the
-      // stable section, and the inferred association cannot enter the cache.
-      if (!section && !pulse && !cue) {
-        const quote = continuationQuote(engine, liveCfg, { session: sid, query, previous: autoIngestor.getCompleted(sid) });
-        if (quote && quote.score / (quote.score + 1.6) >= (liveCfg.autoRecallMinScore ?? 0.55))
-          return buildAutoRecallSection([quote], { maxChars });
+      // Leave ordinary matches, pulses and stable prefix bytes intact.
+      // A one-turn suffix is always rebuilt from the live source rows.
+      if (room > 0 && !pulse && (opening || (!cue && prior))) {
+        const quote = opening
+          ? openingQuote(engine, liveCfg, { session: sid, query, intent: opening })
+          : continuationQuote(engine, liveCfg, { session: sid, query, previous: prior });
+        if (quote && quote.score / (quote.score + 1.6) >= (liveCfg.autoRecallMinScore ?? 0.55)) {
+          const left = maxChars - (section ? section.text.length + 1 : 0);
+          const basis = quote.basisQuote;
+          const items = basis ? [basis, quote].slice(0, room) : [quote];
+          const visible = basis ? new Map() : undefined;
+          const extra = buildAutoRecallSection(items, { maxChars: left, sources: visible });
+          if (extra && (!basis || visible.has(basis.id)))
+            return section ? { ...section, text: section.text + "\n" + extra.text } : extra;
+        }
       }
       if (!pulse) return section;
       const base = section?.text.slice(0, Math.max(0, maxChars - pulse.length - 1)) || "";
@@ -326,7 +343,7 @@ export function createDshLanxiRuntime(config = {}) {
     } catch { return null; }
   }
 
-  function computeBaseRecall(liveCfg, query, limit, maxChars, focused=false, history=null, snapshot, brief=false, casual=false) {
+  function computeBaseRecall(liveCfg, query, limit, maxChars, focused=false, history=null, snapshot, brief=false, casual=false, opening=false) {
     try {
       const merged = [];
       const seenIds = new Set();
@@ -355,6 +372,7 @@ export function createDshLanxiRuntime(config = {}) {
           if (merged.length === 4) break;
         }
       } catch {}
+      const anchorCount = merged.length;
       // 2) 按当前话题做本地召回，过采样避免私密标签或隔离会话被过滤后造成 Top-K 空洞。
       if (query) {
         const fetchLimit = Math.min(24, Math.max(limit * 2, limit + 4));
@@ -367,6 +385,10 @@ export function createDshLanxiRuntime(config = {}) {
         let added = 0;
         for (const it of list) {
           if (!eligible(it)) continue;
+          // A loose episodic match must not freeze an unrelated owner's
+          // memory. Re-read first-turn evidence outside the stable section.
+          if (opening && (!opening.weak || it.termCoverage < 0.35) && it.layer==="episodic" && it.source==="auto-ingest" && !it.matchedAlias &&
+              !it.protected && it.verification_state!=="verified") continue;
           if (brief && !it.matchedAlias && it.termCoverage < 0.35) continue;
           if (casual && it.layer==="episodic" && !it.matchedAlias && !it.protected &&
             it.verification_state!=="verified" && it.termCoverage < 0.35 &&
@@ -377,6 +399,7 @@ export function createDshLanxiRuntime(config = {}) {
           if (++added >= limit) break;
         }
       }
+      if (snapshot && merged.length === anchorCount) snapshot.room = Math.max(0, limit - anchorCount);
       return buildAutoRecallSection(merged, { maxChars, sources: snapshot?.sources });
     } catch {
       return null;

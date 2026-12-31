@@ -10,6 +10,7 @@ import { LanxiEngine } from "../lib/engine.mjs";
 import { ConfigStore } from "../lib/config-store.mjs";
 import { createDshAutoIngestor } from "../dsh/auto-ingest.js";
 import { resolveOwnerLabel, userText } from "../lib/user-trail.mjs";
+import { automaticHistory, historyPlan, sessionChoice } from "../lib/recall-history.mjs";
 
 test("ingest-prefs: config store defaults to full retention and empty ownerLabel, and sanitizes custom values", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lanxi-ingest-cfg-"));
@@ -128,4 +129,61 @@ test("ingest-prefs: Starfield HTML includes new controls and inline scripts comp
   for (const code of scripts) {
     new vm.Script(code);
   }
+});
+
+test("ingest-prefs: sessionChoice and automaticHistory replyPreview respect custom ownerLabel and fall back to 用户", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lanxi-reply-owner-"));
+  const engine = new LanxiEngine(dir);
+  t.after(() => {
+    engine.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  engine.updateSettings({ autoIngest: true, autoIngestMaxChars: 0, ownerLabel: "妈妈" });
+  const ingestor = createDshAutoIngestor(engine, { spawnWorkers: false });
+
+  ingestor.ingestTurn({
+    sessionId: "sess_reply_owner",
+    userText: "导出格式先选哪个好，以后再看要不要改？",
+    assistantText: "建议先看这两个方案：\n1. PDF\n2. CSV",
+  });
+  ingestor.ingestTurn({
+    sessionId: "sess_reply_owner",
+    userText: "我改主意了，换成第二个吧。",
+    assistantText: "好的，已切换到 CSV。",
+  });
+  const nodes = engine.db
+    .prepare("SELECT id, extra_json FROM nodes WHERE session_id = 'sess_reply_owner' ORDER BY created_at ASC, rowid ASC")
+    .all();
+  assert.equal(nodes.length, 2);
+  const baseTs = Math.floor(Date.now() / 1000) - 60;
+  for (const [idx, row] of nodes.entries()) {
+    const ts = baseTs + idx * 10;
+    const extra = row.extra_json ? JSON.parse(row.extra_json) : {};
+    if (extra.turn_times) {
+      extra.turn_times.user = ts;
+      if (extra.turn_times.assistant != null) extra.turn_times.assistant = ts;
+    }
+    engine.db
+      .prepare("UPDATE nodes SET created_at = ?, updated_at = ?, extra_json = ? WHERE id = ?")
+      .run(ts, ts, JSON.stringify(extra), row.id);
+  }
+
+  const cfgCustom = engine.loadConfig();
+  const choiceCustom = sessionChoice(engine, cfgCustom, "sess_reply_owner");
+  assert.ok(choiceCustom.length > 0);
+  assert.match(choiceCustom[0].preview, /^妈妈「我改主意了，换成第二个吧。」.*CSV/);
+
+  const plan = historyPlan("我上次导出格式最后选的什么？", null, cfgCustom);
+  assert.ok(plan);
+  const autoCustom = automaticHistory(engine, plan, [], { cfg: cfgCustom });
+  assert.ok(autoCustom.some((x) => /^妈妈「我改主意了，换成第二个吧。」/.test(x.preview || "")));
+
+  engine.updateSettings({ ownerLabel: "" });
+  const cfgDefault = engine.loadConfig();
+  const choiceDefault = sessionChoice(engine, cfgDefault, "sess_reply_owner");
+  assert.ok(choiceDefault.length > 0);
+  assert.match(choiceDefault[0].preview, /^用户「我改主意了，换成第二个吧。」.*CSV/);
+
+  const autoDefault = automaticHistory(engine, plan, [], { cfg: cfgDefault });
+  assert.ok(autoDefault.some((x) => /^用户「我改主意了，换成第二个吧。」/.test(x.preview || "")));
 });
